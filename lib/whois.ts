@@ -1,7 +1,6 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
-import { lookupRdap, type RdapResult } from './rdap';
 import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
@@ -77,15 +76,6 @@ const UNREGISTERED_INDICATORS = [
   'unassignable', // postiglione.sa.it
 ];
 
-// Why neither RDAP nor WHOIS answered.
-export type LookupFailure =
-  // The registry refuses our requests for now; a later try can work.
-  | 'rate-limited'
-  // No RDAP or WHOIS server is known for the TLD; trying again cannot work.
-  | 'no-source'
-  // A server could not be reached or answered with an error.
-  | 'failed';
-
 export type WhoisOutcome =
   | {
       status: 'registered';
@@ -94,47 +84,20 @@ export type WhoisOutcome =
       dnssec: string | null;
     }
   | { status: 'unregistered' }
+  // IANA lists no WHOIS server for the TLD, so there is none to ask.
+  | { status: 'unsupported' }
   // The lookup failed, so registration is neither confirmed nor ruled out.
-  | { status: 'unknown'; reason: LookupFailure };
+  | { status: 'unknown' };
 
 // whoiser reports a TLD without a WHOIS server only through its message.
 const hasNoWhoisServer = (error: unknown) =>
   error instanceof Error &&
   /^TLD (for )?".+" not (supported|found)$/.test(error.message);
 
-const classifyFailure = (
-  rdap: RdapResult['status'],
-  whoisError: unknown,
-): LookupFailure => {
-  if (rdap === 'rate-limited') return 'rate-limited';
-
-  return rdap === 'unsupported' && hasNoWhoisServer(whoisError)
-    ? 'no-source'
-    : 'failed';
-};
-
-const toIsoDate = (value: string) => {
-  const date = new Date(value);
-  return isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
-};
-
 export const getWhoisOutcome = async (
   domain: string,
 ): Promise<WhoisOutcome> => {
   const baseDomain = getBaseDomain(domain);
-
-  // A 404 is the registry's answer; only a lookup without one moves to WHOIS.
-  const rdap = await lookupRdap(baseDomain);
-  if (rdap.status === 'not-found') return { status: 'unregistered' };
-
-  if (rdap.status === 'found') {
-    return {
-      status: 'registered',
-      registrar: rdap.record.registrar || null,
-      createdAt: toIsoDate(rdap.record.registeredAt),
-      dnssec: rdap.record.delegation,
-    };
-  }
 
   let response: WhoisResponse;
   try {
@@ -147,7 +110,7 @@ export const getWhoisOutcome = async (
       error: serializeError(error),
     });
 
-    return { status: 'unknown', reason: classifyFailure(rdap.status, error) };
+    return { status: hasNoWhoisServer(error) ? 'unsupported' : 'unknown' };
   }
 
   const { data, raw } = response;
@@ -159,10 +122,13 @@ export const getWhoisOutcome = async (
     return { status: 'unregistered' };
   }
 
+  const createdAt = new Date(String(data['Created Date']));
   return {
     status: 'registered',
     registrar: data['Registrar']?.toString() || null,
-    createdAt: toIsoDate(String(data['Created Date'])),
+    createdAt: isNaN(createdAt.getTime())
+      ? null
+      : createdAt.toISOString().slice(0, 10),
     dnssec: data['DNSSEC']?.toString() || null,
   };
 };

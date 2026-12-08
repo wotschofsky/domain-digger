@@ -7,18 +7,18 @@ import {
   lookupForSale,
 } from '@/lib/for-sale';
 import { formatSalePrice } from '@/lib/format-sale-price';
-import { isValidDomain } from '@/lib/utils';
 import {
-  getWhoisOutcome,
   type LookupFailure,
-  type WhoisOutcome,
-} from '@/lib/whois';
+  lookupRegistration,
+  type Registration,
+} from '@/lib/registration';
+import { isValidDomain } from '@/lib/utils';
 
 // What the summary tiles show, decided here so the browser only renders it.
 export type DomainSummaryTiles =
   | { status: 'unregistered' }
   | {
-      // "unknown" when the WHOIS lookup failed and registration is assumed.
+      // "unknown" when the lookup failed and registration is assumed.
       status: 'registered' | 'unknown';
       registrar: string;
       createdAt: string;
@@ -43,13 +43,13 @@ const FAILURE_LABELS: Record<LookupFailure, string> = {
 
 const toTiles = (
   domain: string,
-  whois: WhoisOutcome,
+  registration: Registration,
   sale: ForSaleSummary | null,
 ): DomainSummaryTiles => {
-  if (whois.status === 'unregistered') return { status: 'unregistered' };
+  if (registration.status === 'unregistered') return { status: 'unregistered' };
 
-  if (whois.status === 'unknown') {
-    const reason = FAILURE_LABELS[whois.reason];
+  if (registration.status === 'unknown') {
+    const reason = FAILURE_LABELS[registration.reason];
 
     // No sale tile: registration is only assumed.
     return {
@@ -64,9 +64,9 @@ const toTiles = (
   return {
     status: 'registered',
     // Registries may omit fields (DENIC: no registrar or date).
-    registrar: whois.registrar || 'Not listed',
-    createdAt: whois.createdAt || 'Not listed',
-    dnssec: whois.dnssec || 'Not listed',
+    registrar: registration.registrar || 'Not listed',
+    createdAt: registration.createdAt || 'Not listed',
+    dnssec: registration.dnssec || 'Not listed',
     sale: sale?.listing
       ? {
           fallbackDomain:
@@ -95,8 +95,8 @@ export const GET = withEvlog(async (request: Request) => {
 
   log.set({ domain });
 
-  const [whois, sale] = await Promise.all([
-    getWhoisOutcome(domain),
+  const [registration, sale] = await Promise.all([
+    lookupRegistration(domain),
     lookupForSale(domain).catch((error: unknown) => {
       log.set({ event: 'sale_lookup_failed' });
       log.error(error instanceof Error ? error : new Error(String(error)));
@@ -104,7 +104,7 @@ export const GET = withEvlog(async (request: Request) => {
     }),
   ]);
 
-  const tiles = toTiles(domain, whois, sale);
+  const tiles = toTiles(domain, registration, sale);
   // The status tells a failed lookup ("Unavailable", "Rate limited") apart
   // from a registry that leaves fields out ("Not listed").
   log.set({ tiles });
@@ -113,7 +113,7 @@ export const GET = withEvlog(async (request: Request) => {
     headers: {
       // Retry a failed lookup soon instead of hiding a listing.
       'Cache-Control':
-        sale && whois.status !== 'unknown'
+        sale && registration.status !== 'unknown'
           ? 'public, max-age=600, s-maxage=1800'
           : 'public, max-age=60, s-maxage=60',
     },
