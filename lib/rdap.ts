@@ -3,19 +3,39 @@ import { log } from 'evlog';
 import { serializeError } from './utils';
 
 // Only the members the app reads; the parsed response keeps everything else.
-type RdapEntity = {
+export type RdapEntity = {
   roles?: string[];
+  publicIds?: { type: string; identifier: string }[];
   vcardArray?: [
     'vcard',
-    [name: string, params: object, type: string, value: unknown][],
+    [
+      name: string,
+      params: Record<string, unknown>,
+      type: string,
+      value: unknown,
+    ][],
   ];
+  // Contacts of the entity, such as a registrar's abuse desk.
+  entities?: RdapEntity[];
 };
 
 export type RdapDomain = {
   objectClassName: 'domain';
+  ldhName?: string;
+  handle?: string;
+  status?: string[];
   events?: { eventAction: string; eventDate: string }[];
   entities?: RdapEntity[];
-  secureDNS?: { delegationSigned?: boolean };
+  nameservers?: { ldhName?: string }[];
+  secureDNS?: {
+    delegationSigned?: boolean;
+    dsData?: {
+      keyTag: number;
+      algorithm: number;
+      digestType: number;
+      digest: string;
+    }[];
+  };
 };
 
 export type RdapResult =

@@ -72,16 +72,12 @@ beforeEach(() => {
 });
 
 describe('lookupWhois', () => {
-  it('shows the RDAP answer as indented JSON without asking WHOIS', async () => {
-    lookupRdap.mockResolvedValue({
-      status: 'found',
-      server: 'https://rdap.verisign.com/com/v1/',
-      domain: { objectClassName: 'domain', ldhName: 'EXAMPLE.COM' },
-    });
-    expect(await lookupWhois('example.com')).toEqual([
+  it('shows the RDAP answer as WHOIS-style lines without asking WHOIS', async () => {
+    verisignRdap();
+    expect(await lookupWhois('google.com')).toEqual([
       [
         'rdap.verisign.com',
-        '{\n  "objectClassName": "domain",\n  "ldhName": "EXAMPLE.COM"\n}',
+        'Domain Name: GOOGLE.COM\nCreation Date: 1997-09-15T04:00:00Z\nRegistry Expiry Date: 2028-09-14T04:00:00Z\nRegistrar: MarkMonitor Inc.\nRegistrar Abuse Contact Phone: +1.2086851750\nDNSSEC: unsigned',
       ],
     ]);
     expect(whoisDomain).not.toHaveBeenCalled();
@@ -145,6 +141,26 @@ describe('getWhoisOutcome', () => {
     });
     expect(await getWhoisOutcome('cloudflare.net')).toMatchObject({
       dnssec: 'signedDelegation',
+    });
+  });
+
+  it('names a registrar an RDAP answer lists by its organization', async () => {
+    // .ch and .li give the registrar no "fn".
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      server: 'https://rdap.nic.ch/',
+      domain: {
+        objectClassName: 'domain',
+        entities: [
+          {
+            roles: ['registrar'],
+            vcardArray: ['vcard', [['org', {}, 'text', 'MarkMonitor']]],
+          },
+        ],
+      },
+    });
+    expect(await getWhoisOutcome('google.ch')).toMatchObject({
+      registrar: 'MarkMonitor',
     });
   });
 

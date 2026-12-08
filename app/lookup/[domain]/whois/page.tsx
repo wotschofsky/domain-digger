@@ -88,7 +88,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
       {results.map(([key, value]) => (
         <Fragment key={key}>
           <h2 className="mt-8 mb-4 text-3xl font-bold tracking-tight">{key}</h2>
-          <code className="break-words whitespace-pre-wrap">
+          <code className="break-words">
             {value.split('\n').map((line, index) => (
               <p key={index}>{line}</p>
             ))}

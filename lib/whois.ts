@@ -2,6 +2,7 @@ import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
 import { lookupRdap, type RdapDomain, type RdapResult } from './rdap';
+import { delegationState, entityName, rdapToText } from './rdap-text';
 import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
@@ -57,11 +58,7 @@ export const lookupWhois = async (
 ): Promise<[server: string, raw: string][]> => {
   const rdap = await queryRdap(domain);
   if (rdap?.status === 'not-found') return [];
-  if (rdap) {
-    return [
-      [new URL(rdap.server).hostname, JSON.stringify(rdap.domain, null, 2)],
-    ];
-  }
+  if (rdap) return [[new URL(rdap.server).hostname, rdapToText(rdap.domain)]];
 
   let responses: WhoisResponse[];
   try {
@@ -122,25 +119,18 @@ const toIsoDate = (value: string) => {
 const summarizeRdap = (
   domain: RdapDomain,
 ): Extract<WhoisOutcome, { status: 'registered' }> => {
-  const registrar = domain.entities
-    ?.find(({ roles }) => roles?.includes('registrar'))
-    ?.vcardArray?.[1].find(([name]) => name === 'fn')?.[3];
+  const registrar = domain.entities?.find(({ roles }) =>
+    roles?.includes('registrar'),
+  );
   const registration = domain.events?.find(
     ({ eventAction }) => eventAction === 'registration',
   );
-  const signed = domain.secureDNS?.delegationSigned;
 
   return {
     status: 'registered',
-    registrar: typeof registrar === 'string' ? registrar : null,
+    registrar: (registrar && entityName(registrar)) || null,
     createdAt: registration ? toIsoDate(registration.eventDate) : null,
-    // The wording gTLD WHOIS answers use.
-    dnssec:
-      signed === true
-        ? 'signedDelegation'
-        : signed === false
-          ? 'unsigned'
-          : null,
+    dnssec: delegationState(domain),
   };
 };
 
