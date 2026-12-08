@@ -1,18 +1,8 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
-import {
-  lookupRdap,
-  type RdapDomain,
-  RdapRateLimitError,
-  type RdapResult,
-} from './rdap';
-import {
-  delegationState,
-  entityName,
-  type RdapRecord,
-  readRdapDomain,
-} from './rdap-record';
+import { lookupRdap, RdapRateLimitError, type RdapResult } from './rdap';
+import { RdapRecord } from './rdap-record';
 import {
   UserFacingError,
   type UserFacingErrorPayload,
@@ -121,13 +111,7 @@ const FAILURE_MESSAGES: Record<LookupFailure, UserFacingErrorPayload> = {
 };
 
 export type WhoisLookup =
-  | {
-      source: 'rdap';
-      server: string;
-      record: RdapRecord;
-      // The registry's answer as indented JSON.
-      raw: string;
-    }
+  | { source: 'rdap'; server: string; record: RdapRecord }
   | { source: 'whois'; responses: [server: string, raw: string][] };
 
 // Null when there is nothing to show: the registry does not know the name,
@@ -141,8 +125,7 @@ export const lookupWhois = async (
     return {
       source: 'rdap',
       server: new URL(rdap.server).hostname,
-      record: readRdapDomain(rdap.domain),
-      raw: JSON.stringify(rdap.domain, null, 2),
+      record: new RdapRecord(rdap.domain),
     };
   }
 
@@ -201,22 +184,13 @@ const toIsoDate = (value: string) => {
 };
 
 const summarizeRdap = (
-  domain: RdapDomain,
-): Extract<WhoisOutcome, { status: 'registered' }> => {
-  const registrar = domain.entities?.find(({ roles }) =>
-    roles?.includes('registrar'),
-  );
-  const registration = domain.events?.find(
-    ({ eventAction }) => eventAction === 'registration',
-  );
-
-  return {
-    status: 'registered',
-    registrar: (registrar && entityName(registrar)) || null,
-    createdAt: registration ? toIsoDate(registration.eventDate) : null,
-    dnssec: delegationState(domain),
-  };
-};
+  record: RdapRecord,
+): Extract<WhoisOutcome, { status: 'registered' }> => ({
+  status: 'registered',
+  registrar: record.registrar || null,
+  createdAt: toIsoDate(record.registeredAt),
+  dnssec: record.delegation,
+});
 
 export const getWhoisOutcome = async (
   domain: string,
@@ -225,7 +199,9 @@ export const getWhoisOutcome = async (
 
   const rdap = await queryRdap(baseDomain);
   if (rdap.status === 'not-found') return { status: 'unregistered' };
-  if (rdap.status === 'found') return summarizeRdap(rdap.domain);
+  if (rdap.status === 'found') {
+    return summarizeRdap(new RdapRecord(rdap.domain));
+  }
 
   let response: WhoisResponse;
   try {

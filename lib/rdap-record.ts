@@ -12,19 +12,6 @@ export type RdapContact = {
   email: string;
 };
 
-// What the WHOIS page shows of a registry's RDAP answer. Members without a
-// value, redacted contacts among them, are left out.
-export type RdapRecord = {
-  name: string;
-  registryId: string;
-  events: { label: string; date: string }[];
-  contacts: RdapContact[];
-  statuses: { name: string; description: string | null }[];
-  nameservers: string[];
-  delegation: 'signedDelegation' | 'unsigned' | null;
-  dsRecords: NonNullable<NonNullable<RdapDomain['secureDNS']>['dsData']>;
-};
-
 // Says when the registry's database was exported, nothing about the domain.
 const DATABASE_EVENT = 'last update of RDAP database';
 
@@ -88,18 +75,12 @@ const property = (entity: RdapEntity, name: string) =>
   entity.vcardArray?.[1].find(([property]) => property === name);
 
 // Some ccTLD registries (.ch, .li) name an entity by its organization only.
-export const entityName = (entity: RdapEntity) =>
+const entityName = (entity: RdapEntity) =>
   text(property(entity, 'fn')?.[3]) || text(property(entity, 'org')?.[3]);
-
-export const delegationState = ({ secureDNS }: RdapDomain) => {
-  if (typeof secureDNS?.delegationSigned !== 'boolean') return null;
-  // The wording gTLD WHOIS answers use.
-  return secureDNS.delegationSigned ? 'signedDelegation' : 'unsigned';
-};
 
 // "client" statuses are set by the registrar, "server" ones by the registry.
 // Some registries send the EPP spelling (clientHold) instead of RDAP's.
-export const describeStatus = (status: string): string | null => {
+const describeStatus = (status: string): string | null => {
   const name = status.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   const [, party, restriction] = /^(client|server) (.+)$/.exec(name) ?? [];
   if (!party) return STATUS_DESCRIPTIONS.get(name) ?? null;
@@ -156,27 +137,77 @@ const eventRank = (action: string) => {
   return rank === -1 ? EVENT_LABELS.size : rank;
 };
 
-export const readRdapDomain = (domain: RdapDomain): RdapRecord => ({
-  name: text(domain.ldhName).toLowerCase(),
-  registryId: text(domain.handle),
-  events: (domain.events ?? [])
-    .filter(
-      ({ eventAction, eventDate }) =>
-        eventAction !== DATABASE_EVENT && text(eventDate),
-    )
-    .toSorted((a, b) => eventRank(a.eventAction) - eventRank(b.eventAction))
-    .map(({ eventAction, eventDate }) => ({
-      label: EVENT_LABELS.get(eventAction) ?? capitalize(eventAction),
-      date: eventDate,
-    })),
-  contacts: readContacts(domain.entities),
-  statuses: (domain.status ?? []).map((name) => ({
-    name,
-    description: describeStatus(name),
-  })),
-  nameservers: (domain.nameservers ?? [])
-    .map(({ ldhName }) => text(ldhName).toLowerCase())
-    .filter(Boolean),
-  delegation: delegationState(domain),
-  dsRecords: domain.secureDNS?.dsData ?? [],
-});
+// What the app reads of a registry's RDAP answer about a domain. Members
+// the registry gave no value for, redacted contacts among them, are empty.
+export class RdapRecord {
+  constructor(private readonly domain: RdapDomain) {}
+
+  get name() {
+    return text(this.domain.ldhName).toLowerCase();
+  }
+
+  get registryId() {
+    return text(this.domain.handle);
+  }
+
+  get events() {
+    return (this.domain.events ?? [])
+      .filter(
+        ({ eventAction, eventDate }) =>
+          eventAction !== DATABASE_EVENT && text(eventDate),
+      )
+      .toSorted((a, b) => eventRank(a.eventAction) - eventRank(b.eventAction))
+      .map(({ eventAction, eventDate }) => ({
+        label: EVENT_LABELS.get(eventAction) ?? capitalize(eventAction),
+        date: eventDate,
+      }));
+  }
+
+  get registeredAt() {
+    return text(
+      this.domain.events?.find(
+        ({ eventAction }) => eventAction === 'registration',
+      )?.eventDate,
+    );
+  }
+
+  get registrar() {
+    const registrar = this.domain.entities?.find(({ roles }) =>
+      roles?.includes('registrar'),
+    );
+    return registrar ? entityName(registrar) : '';
+  }
+
+  get contacts() {
+    return readContacts(this.domain.entities);
+  }
+
+  get statuses() {
+    return (this.domain.status ?? []).map((name) => ({
+      name,
+      description: describeStatus(name),
+    }));
+  }
+
+  get nameservers() {
+    return (this.domain.nameservers ?? [])
+      .map(({ ldhName }) => text(ldhName).toLowerCase())
+      .filter(Boolean);
+  }
+
+  get delegation() {
+    const signed = this.domain.secureDNS?.delegationSigned;
+    if (typeof signed !== 'boolean') return null;
+    // The wording gTLD WHOIS answers use.
+    return signed ? 'signedDelegation' : 'unsigned';
+  }
+
+  get dsRecords() {
+    return this.domain.secureDNS?.dsData ?? [];
+  }
+
+  // The registry's answer as indented JSON.
+  get raw() {
+    return JSON.stringify(this.domain, null, 2);
+  }
+}

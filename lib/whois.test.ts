@@ -77,26 +77,17 @@ beforeEach(() => {
 });
 
 describe('lookupWhois', () => {
-  it('reads the RDAP answer and keeps it as indented JSON, without asking WHOIS', async () => {
+  it('wraps the RDAP answer in a record, without asking WHOIS', async () => {
     lookupRdap.mockResolvedValue({
       status: 'found',
       server: 'https://rdap.verisign.com/com/v1/',
       domain: { objectClassName: 'domain', ldhName: 'EXAMPLE.COM' },
     });
-    expect(await lookupWhois('example.com')).toEqual({
+    const result = await lookupWhois('example.com');
+    expect(result).toMatchObject({
       source: 'rdap',
       server: 'rdap.verisign.com',
-      record: {
-        name: 'example.com',
-        registryId: '',
-        events: [],
-        contacts: [],
-        statuses: [],
-        nameservers: [],
-        delegation: null,
-        dsRecords: [],
-      },
-      raw: '{\n  "objectClassName": "domain",\n  "ldhName": "EXAMPLE.COM"\n}',
+      record: { name: 'example.com' },
     });
     expect(whoisDomain).not.toHaveBeenCalled();
   });

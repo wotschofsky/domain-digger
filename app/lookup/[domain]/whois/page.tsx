@@ -91,7 +91,6 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
         <RdapRecordView
           server={result.server}
           record={result.record}
-          raw={result.raw}
           now={new Date()}
         />
       ) : (

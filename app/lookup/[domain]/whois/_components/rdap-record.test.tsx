@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
+import { RdapRecord } from '@/lib/rdap-record';
+
 import { RdapRecordView } from './rdap-record';
 
 vi.mock('next/navigation', () => ({
@@ -21,52 +23,57 @@ describe('RdapRecordView', () => {
     const markup = renderToStaticMarkup(
       <RdapRecordView
         server="rdap.verisign.com"
-        raw="{}"
         now={new Date('2026-12-08T16:00:00Z')}
-        record={{
-          name: 'CLOUDFLARE.NET',
-          registryId: '1542998918_DOMAIN_NET-VRSN',
-          events: [
-            { label: 'Registered', date: '2009-02-17T22:08:05Z' },
-            { label: 'Expires', date: 'unknown' },
-          ],
-          contacts: [
-            {
-              role: 'Registrar',
-              name: 'Cloudflare, Inc.',
-              organization: '',
-              ianaId: '1910',
-              address: '',
-              phone: '',
-              email: '',
+        record={
+          new RdapRecord({
+            objectClassName: 'domain',
+            ldhName: 'CLOUDFLARE.NET',
+            handle: '1542998918_DOMAIN_NET-VRSN',
+            events: [
+              {
+                eventAction: 'registration',
+                eventDate: '2009-02-17T22:08:05Z',
+              },
+              { eventAction: 'expiration', eventDate: 'unknown' },
+            ],
+            entities: [
+              {
+                roles: ['registrar'],
+                publicIds: [{ type: 'IANA Registrar ID', identifier: '1910' }],
+                vcardArray: ['vcard', [['fn', {}, 'text', 'Cloudflare, Inc.']]],
+                entities: [
+                  {
+                    roles: ['abuse'],
+                    vcardArray: [
+                      'vcard',
+                      [
+                        ['tel', {}, 'uri', 'tel:+1.6503198930'],
+                        ['email', {}, 'text', 'registrar-abuse@cloudflare.com'],
+                      ],
+                    ],
+                  },
+                ],
+              },
+            ],
+            status: ['client delete prohibited', 'connect'],
+            nameservers: [{ ldhName: 'NS1.CLOUDFLARE.NET.' }],
+            secureDNS: {
+              delegationSigned: true,
+              dsData: [
+                {
+                  keyTag: 2371,
+                  algorithm: 13,
+                  digestType: 2,
+                  digest: '90F710A1',
+                },
+              ],
             },
-            {
-              role: 'Registrar abuse contact',
-              name: '',
-              organization: '',
-              ianaId: '',
-              address: '',
-              phone: '+1.6503198930',
-              email: 'registrar-abuse@cloudflare.com',
-            },
-          ],
-          statuses: [
-            {
-              name: 'client delete prohibited',
-              description: 'The registrar blocks deletion of the domain.',
-            },
-            { name: 'connect', description: null },
-          ],
-          nameservers: ['NS1.CLOUDFLARE.NET.'],
-          delegation: 'signedDelegation',
-          dsRecords: [
-            { keyTag: 2371, algorithm: 13, digestType: 2, digest: '90F710A1' },
-          ],
-        }}
+          })
+        }
       />,
     );
     expect(rows(markup)).toEqual([
-      ['Domain', 'CLOUDFLARE.NETRegistry ID 1542998918_DOMAIN_NET-VRSN'],
+      ['Domain', 'cloudflare.netRegistry ID 1542998918_DOMAIN_NET-VRSN'],
       ['Registered', '2009-02-1717 years ago'],
       ['Expires', 'unknown'],
       ['Registrar', 'Cloudflare, Inc.IANA ID 1910'],
@@ -78,7 +85,7 @@ describe('RdapRecordView', () => {
         'Status',
         'client delete prohibitedThe registrar blocks deletion of the domain.connect',
       ],
-      ['Name servers', 'NS1.CLOUDFLARE.NET'],
+      ['Name servers', 'ns1.cloudflare.net'],
       ['DNSSEC', 'SignedDS key tag 2371 · ECDSAP256SHA256 · SHA-256'],
     ]);
   });
@@ -87,18 +94,10 @@ describe('RdapRecordView', () => {
     const markup = renderToStaticMarkup(
       <RdapRecordView
         server="rdap.denic.de"
-        raw="{}"
         now={new Date('2026-12-08T16:00:00Z')}
-        record={{
-          name: 'example.de',
-          registryId: '',
-          events: [],
-          contacts: [],
-          statuses: [],
-          nameservers: [],
-          delegation: null,
-          dsRecords: [],
-        }}
+        record={
+          new RdapRecord({ objectClassName: 'domain', ldhName: 'example.de' })
+        }
       />,
     );
     expect(rows(markup)).toEqual([['Domain', 'example.de']]);

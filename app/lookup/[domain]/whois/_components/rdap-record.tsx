@@ -70,15 +70,12 @@ const ContactRow: FC<{ contact: RdapContact }> = ({ contact }) => {
 type RdapRecordViewProps = {
   server: string;
   record: RdapRecord;
-  // The registry's answer as indented JSON.
-  raw: string;
   now: Date;
 };
 
 export const RdapRecordView: FC<RdapRecordViewProps> = ({
   server,
   record,
-  raw,
   now,
 }) => (
   <>
@@ -94,7 +91,7 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
 
       <CollapsibleContent>
         <pre className="mb-4 max-h-[32rem] overflow-auto rounded border border-zinc-300 bg-zinc-200 p-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">
-          {raw}
+          {record.raw}
         </pre>
       </CollapsibleContent>
     </Collapsible>
