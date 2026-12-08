@@ -1,9 +1,6 @@
 import type * as Whoiser from 'whoiser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as Rdap from '@/lib/rdap';
-import { RdapRateLimitError } from '@/lib/rdap';
-
 import { GET } from './route';
 
 const { whoisDomain, lookupRdap, logger } = vi.hoisted(() => ({
@@ -15,10 +12,7 @@ vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
-vi.mock('@/lib/rdap', async (importOriginal) => ({
-  ...(await importOriginal<typeof Rdap>()),
-  lookupRdap,
-}));
+vi.mock('@/lib/rdap', () => ({ lookupRdap }));
 vi.mock('@/lib/evlog', () => ({
   useLogger: () => logger,
   withEvlog: (handler: unknown) => handler,
@@ -156,20 +150,12 @@ describe('domain summary API', () => {
   );
 
   it.each([
-    [
-      'Rate limited',
-      'the registry answers 429',
-      () => lookupRdap.mockRejectedValue(new RdapRateLimitError('HTTP 429')),
-    ],
-    [
-      'No data source',
-      'no RDAP server is known',
-      () => lookupRdap.mockResolvedValue({ status: 'unsupported' }),
-    ],
+    ['Rate limited', 'rate-limited'],
+    ['No data source', 'unsupported'],
   ])(
-    'reads %s when %s and the TLD has no WHOIS server',
-    async (label, _, rdap) => {
-      rdap();
+    'reads %s, briefly cached, when RDAP is %s and the TLD has no WHOIS server',
+    async (label, status) => {
+      lookupRdap.mockResolvedValue({ status });
       whoisDomain.mockRejectedValue(
         new Error('TLD for "example.tools" not supported'),
       );

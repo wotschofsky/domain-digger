@@ -48,32 +48,36 @@ const toTiles = (
 ): DomainSummaryTiles => {
   if (whois.status === 'unregistered') return { status: 'unregistered' };
 
-  const known = whois.status === 'registered' ? whois : null;
-  // Registries may omit fields (DENIC: no registrar or date), which is not a
-  // failed lookup.
-  const missing =
-    whois.status === 'registered' ? 'Not listed' : FAILURE_LABELS[whois.reason];
+  if (whois.status === 'unknown') {
+    const reason = FAILURE_LABELS[whois.reason];
+
+    // No sale tile: registration is only assumed.
+    return {
+      status: 'unknown',
+      registrar: reason,
+      createdAt: reason,
+      dnssec: reason,
+      sale: null,
+    };
+  }
 
   return {
-    status: whois.status,
-    registrar: known?.registrar || missing,
-    createdAt: known?.createdAt || missing,
-    dnssec: known?.dnssec || missing,
-    // No sale tile when the WHOIS lookup failed and registration is only
-    // assumed.
-    sale:
-      known && sale?.listing
-        ? {
-            fallbackDomain:
-              sale.domain === forSaleName(domain) ? null : sale.domain,
-            prices: sale.listing.prices.map(formatSalePrice),
-            // Links arrive most preferred first (https, http, mailto, tel);
-            // a phone number is not linked.
-            link:
-              sale.listing.links.find((link) => !link.startsWith('tel:')) ??
-              null,
-          }
-        : null,
+    status: 'registered',
+    // Registries may omit fields (DENIC: no registrar or date).
+    registrar: whois.registrar || 'Not listed',
+    createdAt: whois.createdAt || 'Not listed',
+    dnssec: whois.dnssec || 'Not listed',
+    sale: sale?.listing
+      ? {
+          fallbackDomain:
+            sale.domain === forSaleName(domain) ? null : sale.domain,
+          prices: sale.listing.prices.map(formatSalePrice),
+          // Links arrive most preferred first (https, http, mailto, tel);
+          // a phone number is not linked.
+          link:
+            sale.listing.links.find((link) => !link.startsWith('tel:')) ?? null,
+        }
+      : null,
   };
 };
 

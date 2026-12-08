@@ -1,8 +1,7 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
-import { lookupRdap, RdapRateLimitError, type RdapResult } from './rdap';
-import { RdapRecord } from './rdap-record';
+import { lookupRdap, type RdapResult } from './rdap';
 import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
@@ -12,24 +11,12 @@ type WhoisResponse = {
   raw: string;
 };
 
-// IANA lists no WHOIS server for the TLD, so there is none to ask.
-class NoWhoisServerError extends Error {}
-
 // The one way whoiser is called. whoiser resolves socket errors and timeouts
 // as { error } per server, so a lookup no server answered rejects as well.
 const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
-  const lookup = await whoisDomain(domain, { raw: true, timeout: 5000 }).catch(
-    (error: unknown) => {
-      // whoiser only tells this apart from a failed lookup by its message.
-      if (
-        error instanceof Error &&
-        /not (supported|found)$/.test(error.message)
-      )
-        throw new NoWhoisServerError(error.message);
-      throw error;
-    },
+  const results = Object.entries(
+    await whoisDomain(domain, { raw: true, timeout: 5000 }),
   );
-  const results = Object.entries(lookup);
   const answered = results.filter(([, data]) => !('error' in data));
   if (!answered.length) {
     throw new Error(
@@ -45,45 +32,6 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
       raw: raw ? (Array.isArray(raw) ? raw.join('\n') : raw) : '',
     };
   });
-};
-
-type RdapAttempt = RdapResult | { status: 'rate-limited' | 'failed' };
-
-// RDAP is asked first. Anything but an answer about the name sends the
-// lookup on to WHOIS.
-const queryRdap = async (domain: string): Promise<RdapAttempt> => {
-  try {
-    return await lookupRdap(domain);
-  } catch (error) {
-    log.warn({
-      message: 'rdap_failed',
-      domain,
-      error: serializeError(error),
-    });
-    return {
-      status: error instanceof RdapRateLimitError ? 'rate-limited' : 'failed',
-    };
-  }
-};
-
-// Why neither RDAP nor WHOIS answered.
-export type LookupFailure =
-  // The registry refuses our requests for now; a later try can work.
-  | 'rate-limited'
-  // No RDAP or WHOIS server is known for the TLD; trying again cannot work.
-  | 'no-source'
-  // A server could not be reached or answered with an error.
-  | 'failed';
-
-const classifyFailure = (
-  rdap: RdapAttempt,
-  whoisError: unknown,
-): LookupFailure => {
-  if (rdap.status === 'rate-limited') return 'rate-limited';
-  return rdap.status === 'unsupported' &&
-    whoisError instanceof NoWhoisServerError
-    ? 'no-source'
-    : 'failed';
 };
 
 export const lookupWhois = async (
@@ -129,6 +77,15 @@ const UNREGISTERED_INDICATORS = [
   'unassignable', // postiglione.sa.it
 ];
 
+// Why neither RDAP nor WHOIS answered.
+export type LookupFailure =
+  // The registry refuses our requests for now; a later try can work.
+  | 'rate-limited'
+  // No RDAP or WHOIS server is known for the TLD; trying again cannot work.
+  | 'no-source'
+  // A server could not be reached or answered with an error.
+  | 'failed';
+
 export type WhoisOutcome =
   | {
       status: 'registered';
@@ -140,29 +97,43 @@ export type WhoisOutcome =
   // The lookup failed, so registration is neither confirmed nor ruled out.
   | { status: 'unknown'; reason: LookupFailure };
 
+// whoiser reports a TLD without a WHOIS server only through its message.
+const hasNoWhoisServer = (error: unknown) =>
+  error instanceof Error &&
+  /^TLD (for )?".+" not (supported|found)$/.test(error.message);
+
+const classifyFailure = (
+  rdap: RdapResult['status'],
+  whoisError: unknown,
+): LookupFailure => {
+  if (rdap === 'rate-limited') return 'rate-limited';
+
+  return rdap === 'unsupported' && hasNoWhoisServer(whoisError)
+    ? 'no-source'
+    : 'failed';
+};
+
 const toIsoDate = (value: string) => {
   const date = new Date(value);
   return isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
 };
-
-const summarizeRdap = (
-  record: RdapRecord,
-): Extract<WhoisOutcome, { status: 'registered' }> => ({
-  status: 'registered',
-  registrar: record.registrar || null,
-  createdAt: toIsoDate(record.registeredAt),
-  dnssec: record.delegation,
-});
 
 export const getWhoisOutcome = async (
   domain: string,
 ): Promise<WhoisOutcome> => {
   const baseDomain = getBaseDomain(domain);
 
-  const rdap = await queryRdap(baseDomain);
+  // A 404 is the registry's answer; only a lookup without one moves to WHOIS.
+  const rdap = await lookupRdap(baseDomain);
   if (rdap.status === 'not-found') return { status: 'unregistered' };
+
   if (rdap.status === 'found') {
-    return summarizeRdap(new RdapRecord(rdap.domain));
+    return {
+      status: 'registered',
+      registrar: rdap.record.registrar || null,
+      createdAt: toIsoDate(rdap.record.registeredAt),
+      dnssec: rdap.record.delegation,
+    };
   }
 
   let response: WhoisResponse;
@@ -175,7 +146,8 @@ export const getWhoisOutcome = async (
       domain: baseDomain,
       error: serializeError(error),
     });
-    return { status: 'unknown', reason: classifyFailure(rdap, error) };
+
+    return { status: 'unknown', reason: classifyFailure(rdap.status, error) };
   }
 
   const { data, raw } = response;
