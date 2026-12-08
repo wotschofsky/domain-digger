@@ -1,6 +1,8 @@
 import type * as Whoiser from 'whoiser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Rdap from './rdap';
+import { RdapRateLimitError } from './rdap';
 import { UserFacingError } from './user-facing-error';
 import { getWhoisOutcome, lookupWhois } from './whois';
 
@@ -12,7 +14,10 @@ vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
-vi.mock('./rdap', () => ({ lookupRdap }));
+vi.mock('./rdap', async (importOriginal) => ({
+  ...(await importOriginal<typeof Rdap>()),
+  lookupRdap,
+}));
 
 // Trimmed from https://rdap.verisign.com/com/v1/domain/google.com.
 const verisignRdap = () =>
@@ -72,14 +77,27 @@ beforeEach(() => {
 });
 
 describe('lookupWhois', () => {
-  it('shows the RDAP answer as WHOIS-style lines without asking WHOIS', async () => {
-    verisignRdap();
-    expect(await lookupWhois('google.com')).toEqual([
-      [
-        'rdap.verisign.com',
-        'Domain Name: GOOGLE.COM\nCreation Date: 1997-09-15T04:00:00Z\nRegistry Expiry Date: 2028-09-14T04:00:00Z\nRegistrar: MarkMonitor Inc.\nRegistrar Abuse Contact Phone: +1.2086851750\nDNSSEC: unsigned',
-      ],
-    ]);
+  it('reads the RDAP answer and keeps it as indented JSON, without asking WHOIS', async () => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      server: 'https://rdap.verisign.com/com/v1/',
+      domain: { objectClassName: 'domain', ldhName: 'EXAMPLE.COM' },
+    });
+    expect(await lookupWhois('example.com')).toEqual({
+      source: 'rdap',
+      server: 'rdap.verisign.com',
+      record: {
+        name: 'example.com',
+        registryId: '',
+        events: [],
+        contacts: [],
+        statuses: [],
+        nameservers: [],
+        delegation: null,
+        dsRecords: [],
+      },
+      raw: '{\n  "objectClassName": "domain",\n  "ldhName": "EXAMPLE.COM"\n}',
+    });
     expect(whoisDomain).not.toHaveBeenCalled();
   });
 
@@ -88,7 +106,7 @@ describe('lookupWhois', () => {
       status: 'not-found',
       server: 'https://rdap.verisign.com/com/v1/',
     });
-    expect(await lookupWhois('example.com')).toEqual([]);
+    expect(await lookupWhois('example.com')).toBeNull();
     expect(whoisDomain).not.toHaveBeenCalled();
   });
 
@@ -101,9 +119,15 @@ describe('lookupWhois', () => {
   ])('shows the WHOIS answer when RDAP %s', async (_, rdap) => {
     rdap();
     verisignWhois();
-    expect(await lookupWhois('example.com')).toEqual([
-      ['whois.verisign-grs.com', 'Domain Name: EXAMPLE.COM'],
-    ]);
+    expect(await lookupWhois('example.com')).toEqual({
+      source: 'whois',
+      responses: [['whois.verisign-grs.com', 'Domain Name: EXAMPLE.COM']],
+    });
+  });
+
+  it('has nothing to show when WHOIS answers without any text', async () => {
+    whoisDomain.mockResolvedValue({ 'whois.example': { __raw: '' } });
+    expect(await lookupWhois('example.com')).toBeNull();
   });
 
   it('fails retryably when every WHOIS server errored', async () => {
@@ -112,6 +136,35 @@ describe('lookupWhois', () => {
     const lookup = lookupWhois('example.com');
     await expect(lookup).rejects.toBeInstanceOf(UserFacingError);
     await expect(lookup).rejects.toMatchObject({
+      payload: { title: 'WHOIS lookup failed', retryable: true },
+    });
+  });
+
+  it('says the registry is rate limiting when RDAP answers 429 and WHOIS has nothing', async () => {
+    lookupRdap.mockRejectedValue(new RdapRateLimitError('HTTP 429'));
+    whoisDomain.mockRejectedValue(
+      new Error('TLD for "example.tools" not supported'),
+    );
+    await expect(lookupWhois('example.tools')).rejects.toMatchObject({
+      payload: { title: 'The registry is rate limiting us', retryable: true },
+    });
+  });
+
+  it('says there is no data source, without a retry, for a TLD with no RDAP or WHOIS server', async () => {
+    whoisDomain.mockRejectedValue(
+      new Error('TLD for "example.gr" not supported'),
+    );
+    await expect(lookupWhois('example.gr')).rejects.toMatchObject({
+      payload: { title: 'No registration data for this TLD', retryable: false },
+    });
+  });
+
+  it('fails retryably when RDAP fails and the TLD has no WHOIS server', async () => {
+    lookupRdap.mockRejectedValue(new Error('HTTP 503'));
+    whoisDomain.mockRejectedValue(
+      new Error('TLD for "example.tools" not supported'),
+    );
+    await expect(lookupWhois('example.tools')).rejects.toMatchObject({
       payload: { title: 'WHOIS lookup failed', retryable: true },
     });
   });
@@ -215,6 +268,34 @@ describe('getWhoisOutcome', () => {
   it('is unknown when RDAP and WHOIS both fail', async () => {
     lookupRdap.mockRejectedValue(new Error('Timeout'));
     whoisDomain.mockRejectedValue(new Error('Timeout'));
-    expect(await getWhoisOutcome('example.com')).toEqual({ status: 'unknown' });
+    expect(await getWhoisOutcome('example.com')).toEqual({
+      status: 'unknown',
+      reason: 'failed',
+    });
   });
+
+  it.each([
+    [
+      'rate-limited',
+      'RDAP answers 429',
+      () => lookupRdap.mockRejectedValue(new RdapRateLimitError('HTTP 429')),
+    ],
+    [
+      'no-source',
+      'no RDAP server is known',
+      () => lookupRdap.mockResolvedValue({ status: 'unsupported' }),
+    ],
+  ])(
+    'is unknown for the reason %s when %s and the TLD has no WHOIS server',
+    async (reason, _, rdap) => {
+      rdap();
+      whoisDomain.mockRejectedValue(
+        new Error('TLD for "example.tools" not supported'),
+      );
+      expect(await getWhoisOutcome('example.tools')).toEqual({
+        status: 'unknown',
+        reason,
+      });
+    },
+  );
 });

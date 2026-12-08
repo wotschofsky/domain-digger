@@ -1,19 +1,23 @@
 import type * as Whoiser from 'whoiser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Rdap from '@/lib/rdap';
+import { RdapRateLimitError } from '@/lib/rdap';
+
 import { GET } from './route';
 
-const { whoisDomain, logger } = vi.hoisted(() => ({
+const { whoisDomain, lookupRdap, logger } = vi.hoisted(() => ({
   whoisDomain: vi.fn(),
+  lookupRdap: vi.fn(),
   logger: { set: vi.fn(), error: vi.fn() },
 }));
 vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
-// No RDAP server is known, so every lookup takes the WHOIS path.
-vi.mock('@/lib/rdap', () => ({
-  lookupRdap: async () => ({ status: 'unsupported' }),
+vi.mock('@/lib/rdap', async (importOriginal) => ({
+  ...(await importOriginal<typeof Rdap>()),
+  lookupRdap,
 }));
 vi.mock('@/lib/evlog', () => ({
   useLogger: () => logger,
@@ -64,6 +68,8 @@ const summary = async (domain?: string) => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('fetch', fetchMock);
+  // No RDAP server is known, so a lookup takes the WHOIS path.
+  lookupRdap.mockResolvedValue({ status: 'unsupported' });
   verisign({ Registrar: 'Example Registrar, Inc.' });
   listings({});
 });
@@ -144,6 +150,36 @@ describe('domain summary API', () => {
           createdAt: 'Unavailable',
           dnssec: 'Unavailable',
           sale: null,
+        },
+      });
+    },
+  );
+
+  it.each([
+    [
+      'Rate limited',
+      'the registry answers 429',
+      () => lookupRdap.mockRejectedValue(new RdapRateLimitError('HTTP 429')),
+    ],
+    [
+      'No data source',
+      'no RDAP server is known',
+      () => lookupRdap.mockResolvedValue({ status: 'unsupported' }),
+    ],
+  ])(
+    'reads %s when %s and the TLD has no WHOIS server',
+    async (label, _, rdap) => {
+      rdap();
+      whoisDomain.mockRejectedValue(
+        new Error('TLD for "example.tools" not supported'),
+      );
+      expect(await summary('example.tools')).toMatchObject({
+        cache: 'public, max-age=60, s-maxage=60',
+        tiles: {
+          status: 'unknown',
+          registrar: label,
+          createdAt: label,
+          dnssec: label,
         },
       });
     },

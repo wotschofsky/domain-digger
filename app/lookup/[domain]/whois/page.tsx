@@ -8,6 +8,8 @@ import { recordLookupAfter } from '@/lib/search';
 import { getBaseDomain } from '@/lib/utils';
 import { lookupWhois } from '@/lib/whois';
 
+import { RdapRecordView } from './_components/rdap-record';
+
 type WhoisResultsPageProps = {
   params: Promise<{
     domain: string;
@@ -42,11 +44,11 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   const forceOriginal = force !== undefined;
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
-  const results = await lookupWhois(lookupTarget);
+  const result = await lookupWhois(lookupTarget);
 
-  await recordLookupAfter(domain, 'whois', results.length > 0);
+  await recordLookupAfter(domain, 'whois', result !== null);
 
-  if (results.length === 0) {
+  if (!result) {
     notFound();
   }
 
@@ -85,16 +87,27 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
           </>
         ))}
 
-      {results.map(([key, value]) => (
-        <Fragment key={key}>
-          <h2 className="mt-8 mb-4 text-3xl font-bold tracking-tight">{key}</h2>
-          <code className="break-words">
-            {value.split('\n').map((line, index) => (
-              <p key={index}>{line}</p>
-            ))}
-          </code>
-        </Fragment>
-      ))}
+      {result.source === 'rdap' ? (
+        <RdapRecordView
+          server={result.server}
+          record={result.record}
+          raw={result.raw}
+          now={new Date()}
+        />
+      ) : (
+        result.responses.map(([key, value]) => (
+          <Fragment key={key}>
+            <h2 className="mt-8 mb-4 text-3xl font-bold tracking-tight">
+              {key}
+            </h2>
+            <code className="break-words">
+              {value.split('\n').map((line, index) => (
+                <p key={index}>{line}</p>
+              ))}
+            </code>
+          </Fragment>
+        ))
+      )}
     </>
   );
 };

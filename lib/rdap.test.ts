@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { lookupRdap } from './rdap';
+import { lookupRdap, RdapRateLimitError } from './rdap';
 
 const fetchMock = vi.fn();
 
@@ -97,7 +97,6 @@ describe('lookupRdap', () => {
   });
 
   it.each<[string, Answer]>([
-    ['a rate limit', () => new Response(null, { status: 429 })],
     ['a server error', () => new Response(null, { status: 500 })],
     [
       'a timeout',
@@ -113,6 +112,26 @@ describe('lookupRdap', () => {
   ])('rejects on %s', async (_, rdap) => {
     serve(services([['com'], ['https://rdap.verisign.com/com/v1/']]), rdap);
     await expect(lookupRdap('example.com')).rejects.toBeInstanceOf(Error);
+  });
+
+  it('rejects on a rate limit in a way callers can tell apart', async () => {
+    serve(
+      services([['com'], ['https://rdap.verisign.com/com/v1/']]),
+      () => new Response(null, { status: 429 }),
+    );
+    await expect(lookupRdap('example.com')).rejects.toBeInstanceOf(
+      RdapRateLimitError,
+    );
+  });
+
+  it('rejects on a server error as an ordinary failure', async () => {
+    serve(
+      services([['com'], ['https://rdap.verisign.com/com/v1/']]),
+      () => new Response(null, { status: 500 }),
+    );
+    await expect(lookupRdap('example.com')).rejects.not.toBeInstanceOf(
+      RdapRateLimitError,
+    );
   });
 
   it.each<[string, Answer]>([

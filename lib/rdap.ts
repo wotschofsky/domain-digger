@@ -93,6 +93,9 @@ const getRdapServer = async (tld: string): Promise<string | null> => {
   return listed ?? UNLISTED_SERVERS[tld] ?? null;
 };
 
+// The registry asks us to slow down (RFC 7480 §5.5).
+export class RdapRateLimitError extends Error {}
+
 const isRdapDomain = (body: unknown): body is RdapDomain =>
   typeof body === 'object' &&
   body !== null &&
@@ -114,9 +117,10 @@ export const lookupRdap = async (domain: string): Promise<RdapResult> => {
   // The body is optional and often empty (RFC 7480 §5.3).
   if (response.status === 404) return { status: 'not-found', server };
   if (response.status !== 200) {
-    throw new Error(
-      `Bad response from RDAP server: HTTP ${response.status} from ${url}`,
-    );
+    const message = `Bad response from RDAP server: HTTP ${response.status} from ${url}`;
+    throw response.status === 429
+      ? new RdapRateLimitError(message)
+      : new Error(message);
   }
 
   const body: unknown = await response.json();

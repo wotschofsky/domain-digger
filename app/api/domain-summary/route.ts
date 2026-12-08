@@ -8,7 +8,11 @@ import {
 } from '@/lib/for-sale';
 import { formatSalePrice } from '@/lib/format-sale-price';
 import { isValidDomain } from '@/lib/utils';
-import { getWhoisOutcome, type WhoisOutcome } from '@/lib/whois';
+import {
+  getWhoisOutcome,
+  type LookupFailure,
+  type WhoisOutcome,
+} from '@/lib/whois';
 
 // What the summary tiles show, decided here so the browser only renders it.
 export type DomainSummaryTiles =
@@ -30,6 +34,13 @@ export type DomainSummaryTiles =
       } | null;
     };
 
+// Tells a lookup worth retrying apart from a TLD nothing can be looked up for.
+const FAILURE_LABELS: Record<LookupFailure, string> = {
+  'rate-limited': 'Rate limited',
+  'no-source': 'No data source',
+  failed: 'Unavailable',
+};
+
 const toTiles = (
   domain: string,
   whois: WhoisOutcome,
@@ -38,9 +49,10 @@ const toTiles = (
   if (whois.status === 'unregistered') return { status: 'unregistered' };
 
   const known = whois.status === 'registered' ? whois : null;
-  // Registries may omit fields (DENIC: no registrar or date); only a failed
-  // lookup is unavailable.
-  const missing = known ? 'Not listed' : 'Unavailable';
+  // Registries may omit fields (DENIC: no registrar or date), which is not a
+  // failed lookup.
+  const missing =
+    whois.status === 'registered' ? 'Not listed' : FAILURE_LABELS[whois.reason];
 
   return {
     status: whois.status,
@@ -89,8 +101,8 @@ export const GET = withEvlog(async (request: Request) => {
   ]);
 
   const tiles = toTiles(domain, whois, sale);
-  // The status tells a failed WHOIS lookup ("Unavailable") apart from a
-  // registry that leaves fields out ("Not listed").
+  // The status tells a failed lookup ("Unavailable", "Rate limited") apart
+  // from a registry that leaves fields out ("Not listed").
   log.set({ tiles });
 
   return NextResponse.json(tiles, {
