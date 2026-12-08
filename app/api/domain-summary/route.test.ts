@@ -11,6 +11,10 @@ vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
+// No RDAP server is known, so every lookup takes the WHOIS path.
+vi.mock('@/lib/rdap', () => ({
+  lookupRdap: async () => ({ status: 'unsupported' }),
+}));
 vi.mock('@/lib/evlog', () => ({
   useLogger: () => logger,
   withEvlog: (handler: unknown) => handler,

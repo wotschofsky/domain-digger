@@ -1,6 +1,7 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
+import { lookupRdap, type RdapDomain, type RdapResult } from './rdap';
 import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
@@ -33,9 +34,35 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
   });
 };
 
+// RDAP is asked first. Null sends the lookup on to WHOIS: no RDAP server is
+// known for the TLD, or the one asked did not give a usable answer.
+const queryRdap = async (
+  domain: string,
+): Promise<Exclude<RdapResult, { status: 'unsupported' }> | null> => {
+  try {
+    const result = await lookupRdap(domain);
+    return result.status === 'unsupported' ? null : result;
+  } catch (error) {
+    log.warn({
+      message: 'rdap_failed',
+      domain,
+      error: serializeError(error),
+    });
+    return null;
+  }
+};
+
 export const lookupWhois = async (
   domain: string,
 ): Promise<[server: string, raw: string][]> => {
+  const rdap = await queryRdap(domain);
+  if (rdap?.status === 'not-found') return [];
+  if (rdap) {
+    return [
+      [new URL(rdap.server).hostname, JSON.stringify(rdap.domain, null, 2)],
+    ];
+  }
+
   let responses: WhoisResponse[];
   try {
     responses = await queryWhois(domain);
@@ -87,10 +114,44 @@ export type WhoisOutcome =
   // The lookup failed, so registration is neither confirmed nor ruled out.
   | { status: 'unknown' };
 
+const toIsoDate = (value: string) => {
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+};
+
+const summarizeRdap = (
+  domain: RdapDomain,
+): Extract<WhoisOutcome, { status: 'registered' }> => {
+  const registrar = domain.entities
+    ?.find(({ roles }) => roles?.includes('registrar'))
+    ?.vcardArray?.[1].find(([name]) => name === 'fn')?.[3];
+  const registration = domain.events?.find(
+    ({ eventAction }) => eventAction === 'registration',
+  );
+  const signed = domain.secureDNS?.delegationSigned;
+
+  return {
+    status: 'registered',
+    registrar: typeof registrar === 'string' ? registrar : null,
+    createdAt: registration ? toIsoDate(registration.eventDate) : null,
+    // The wording gTLD WHOIS answers use.
+    dnssec:
+      signed === true
+        ? 'signedDelegation'
+        : signed === false
+          ? 'unsigned'
+          : null,
+  };
+};
+
 export const getWhoisOutcome = async (
   domain: string,
 ): Promise<WhoisOutcome> => {
   const baseDomain = getBaseDomain(domain);
+
+  const rdap = await queryRdap(baseDomain);
+  if (rdap?.status === 'not-found') return { status: 'unregistered' };
+  if (rdap) return summarizeRdap(rdap.domain);
 
   let response: WhoisResponse;
   try {
@@ -114,13 +175,10 @@ export const getWhoisOutcome = async (
     return { status: 'unregistered' };
   }
 
-  const createdAt = new Date(String(data['Created Date']));
   return {
     status: 'registered',
     registrar: data['Registrar']?.toString() || null,
-    createdAt: isNaN(createdAt.getTime())
-      ? null
-      : createdAt.toISOString().slice(0, 10),
+    createdAt: toIsoDate(String(data['Created Date'])),
     dnssec: data['DNSSEC']?.toString() || null,
   };
 };
