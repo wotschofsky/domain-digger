@@ -1,6 +1,13 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
+import {
+  lookupRdap,
+  type RdapDomain,
+  RdapRateLimitError,
+  type RdapResult,
+} from './rdap';
+import { delegationState, entityName } from './rdap-record';
 import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
@@ -10,12 +17,24 @@ type WhoisResponse = {
   raw: string;
 };
 
+// IANA lists no WHOIS server for the TLD, so there is none to ask.
+class NoWhoisServerError extends Error {}
+
 // The one way whoiser is called. whoiser resolves socket errors and timeouts
 // as { error } per server, so a lookup no server answered rejects as well.
 const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
-  const results = Object.entries(
-    await whoisDomain(domain, { raw: true, timeout: 5000 }),
+  const lookup = await whoisDomain(domain, { raw: true, timeout: 5000 }).catch(
+    (error: unknown) => {
+      // whoiser only tells this apart from a failed lookup by its message.
+      if (
+        error instanceof Error &&
+        /not (supported|found)$/.test(error.message)
+      )
+        throw new NoWhoisServerError(error.message);
+      throw error;
+    },
   );
+  const results = Object.entries(lookup);
   const answered = results.filter(([, data]) => !('error' in data));
   if (!answered.length) {
     throw new Error(
@@ -31,6 +50,45 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
       raw: raw ? (Array.isArray(raw) ? raw.join('\n') : raw) : '',
     };
   });
+};
+
+type RdapAttempt = RdapResult | { status: 'rate-limited' | 'failed' };
+
+// RDAP is asked first. Anything but an answer about the name sends the
+// lookup on to WHOIS.
+const queryRdap = async (domain: string): Promise<RdapAttempt> => {
+  try {
+    return await lookupRdap(domain);
+  } catch (error) {
+    log.warn({
+      message: 'rdap_failed',
+      domain,
+      error: serializeError(error),
+    });
+    return {
+      status: error instanceof RdapRateLimitError ? 'rate-limited' : 'failed',
+    };
+  }
+};
+
+// Why neither RDAP nor WHOIS answered.
+export type LookupFailure =
+  // The registry refuses our requests for now; a later try can work.
+  | 'rate-limited'
+  // No RDAP or WHOIS server is known for the TLD; trying again cannot work.
+  | 'no-source'
+  // A server could not be reached or answered with an error.
+  | 'failed';
+
+const classifyFailure = (
+  rdap: RdapAttempt,
+  whoisError: unknown,
+): LookupFailure => {
+  if (rdap.status === 'rate-limited') return 'rate-limited';
+  return rdap.status === 'unsupported' &&
+    whoisError instanceof NoWhoisServerError
+    ? 'no-source'
+    : 'failed';
 };
 
 export const lookupWhois = async (
@@ -85,24 +143,51 @@ export type WhoisOutcome =
     }
   | { status: 'unregistered' }
   // The lookup failed, so registration is neither confirmed nor ruled out.
-  | { status: 'unknown' };
+  | { status: 'unknown'; reason: LookupFailure };
+
+const toIsoDate = (value: string) => {
+  const date = new Date(value);
+  return isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+};
+
+const summarizeRdap = (
+  domain: RdapDomain,
+): Extract<WhoisOutcome, { status: 'registered' }> => {
+  const registrar = domain.entities?.find(({ roles }) =>
+    roles?.includes('registrar'),
+  );
+  const registration = domain.events?.find(
+    ({ eventAction }) => eventAction === 'registration',
+  );
+
+  return {
+    status: 'registered',
+    registrar: (registrar && entityName(registrar)) || null,
+    createdAt: registration ? toIsoDate(registration.eventDate) : null,
+    dnssec: delegationState(domain),
+  };
+};
 
 export const getWhoisOutcome = async (
   domain: string,
 ): Promise<WhoisOutcome> => {
   const baseDomain = getBaseDomain(domain);
 
+  const rdap = await queryRdap(baseDomain);
+  if (rdap.status === 'not-found') return { status: 'unregistered' };
+  if (rdap.status === 'found') return summarizeRdap(rdap.domain);
+
   let response: WhoisResponse;
   try {
     [response] = await queryWhois(baseDomain);
   } catch (error) {
-    // Swallowed into "Unavailable" tiles, so nothing else logs it.
+    // Swallowed into the tiles' text, so nothing else logs it.
     log.warn({
       message: 'whois_summary_failed',
       domain: baseDomain,
       error: serializeError(error),
     });
-    return { status: 'unknown' };
+    return { status: 'unknown', reason: classifyFailure(rdap, error) };
   }
 
   const { data, raw } = response;
@@ -114,13 +199,10 @@ export const getWhoisOutcome = async (
     return { status: 'unregistered' };
   }
 
-  const createdAt = new Date(String(data['Created Date']));
   return {
     status: 'registered',
     registrar: data['Registrar']?.toString() || null,
-    createdAt: isNaN(createdAt.getTime())
-      ? null
-      : createdAt.toISOString().slice(0, 10),
+    createdAt: toIsoDate(String(data['Created Date'])),
     dnssec: data['DNSSEC']?.toString() || null,
   };
 };
