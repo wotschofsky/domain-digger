@@ -1,36 +1,50 @@
-import type { DnskeyData } from 'dns-packet';
-import { describe, expect, it } from 'vitest';
+import type { DnskeyData, DsData } from 'dns-packet';
+import { describe, expect, it, vi } from 'vitest';
 
-import { dsDigest, linkKeys } from './ds';
+import type * as Wire from './wire';
+import { computeDsDigest, linkKeys } from './ds';
 import { RFC_DS, RFC_KEY } from './test-vectors';
-import { dnskeyKeyTag } from './wire';
+import { encodeDnskey, getKeyTag } from './wire';
+
+// Counts DNSKEY encodings while keeping the real one.
+vi.mock('./wire', async (importOriginal) => {
+  const actual = await importOriginal<typeof Wire>();
+
+  return { ...actual, encodeDnskey: vi.fn(actual.encodeDnskey) };
+});
 
 const ZONE = 'dskey.example.com';
 
-// A DS for `key` at ZONE, optionally with a zeroed (non-matching) digest.
-const dsFor = (digestType: number, key = RFC_KEY, corrupt = false) => {
-  // Digest types without a hash here (e.g. 3, GOST) get a SHA-256 stand-in.
-  const digest = dsDigest(ZONE, key, digestType) ?? dsDigest(ZONE, key, 2)!;
+// Digest types without a hash here (e.g. 3, GOST) get a SHA-256 stand-in.
+const buildDs = (
+  digestType: number,
+  { key = RFC_KEY, corrupt = false } = {},
+): DsData => {
+  const digest =
+    computeDsDigest(ZONE, key, digestType) ?? computeDsDigest(ZONE, key, 2)!;
+
   return {
-    keyTag: dnskeyKeyTag(key),
+    keyTag: getKeyTag(key),
     algorithm: key.algorithm,
     digestType,
     digest: corrupt ? Buffer.alloc(digest.length) : digest,
   };
 };
 
-describe('DS digest linkage', () => {
-  it('computes the RFC 4034 DS digest (SHA-1)', () => {
-    expect(dsDigest(ZONE, RFC_KEY, 1)?.toString('hex').toUpperCase()).toBe(
-      '2BB183AF5F22588179A53B0A98631FAD1A292118',
-    );
+describe('computeDsDigest', () => {
+  it('computes the SHA-1 digest of the RFC 4034 example', () => {
+    expect(
+      computeDsDigest(ZONE, RFC_KEY, 1)?.toString('hex').toUpperCase(),
+    ).toBe('2BB183AF5F22588179A53B0A98631FAD1A292118');
   });
 
-  it('returns null for an unsupported digest type', () => {
-    expect(dsDigest(ZONE, RFC_KEY, 99)).toBeNull();
+  it('returns null for a digest type it cannot compute', () => {
+    expect(computeDsDigest(ZONE, RFC_KEY, 99)).toBeNull();
   });
+});
 
-  it('links a DS to its DNSKEY', () => {
+describe('linkKeys', () => {
+  it('links a DS to the DNSKEY it hashes', () => {
     expect(linkKeys(ZONE, [RFC_DS], [RFC_KEY])).toEqual({
       status: 'linked',
       linkedKeys: [RFC_KEY],
@@ -38,11 +52,67 @@ describe('DS digest linkage', () => {
     });
   });
 
-  it('rejects a DS for the wrong owner name', () => {
+  it('links a key once when several DS records match it or the answer repeats it', () => {
+    const link = linkKeys(
+      ZONE,
+      [buildDs(2), buildDs(4)],
+      [RFC_KEY, { ...RFC_KEY }],
+    );
+
+    expect(link.linkedKeys).toEqual([RFC_KEY]);
+  });
+
+  it('lists linked keys in the order of the DS records that link them', () => {
+    const other = { ...RFC_KEY, flags: 257 };
+    const link = linkKeys(
+      ZONE,
+      [buildDs(2, { key: other }), buildDs(2)],
+      [RFC_KEY, other],
+    );
+
+    expect(link.linkedKeys).toEqual([other, RFC_KEY]);
+  });
+
+  it('hashes a repeated DNSKEY once per DS record, not once per copy', () => {
+    const dsRecords = Array.from({ length: 40 }, () => buildDs(2));
+    const keys = Array.from({ length: 40 }, () => ({ ...RFC_KEY }));
+    vi.mocked(encodeDnskey).mockClear();
+
+    expect(linkKeys(ZONE, dsRecords, keys).linkedKeys).toEqual([RFC_KEY]);
+    // 40 to tell the copies apart and 40 to hash the one distinct key.
+    expect(vi.mocked(encodeDnskey).mock.calls.length).toBeLessThan(40 * 40);
+  });
+
+  it('inspects no key when the zone has no DS records', () => {
+    vi.mocked(encodeDnskey).mockClear();
+
+    expect(linkKeys(ZONE, [], [RFC_KEY])).toEqual({
+      status: 'unsigned',
+      linkedKeys: [],
+      matched: [],
+    });
+    expect(encodeDnskey).not.toHaveBeenCalled();
+  });
+
+  it('does not match a DS hashed over another owner name', () => {
     expect(linkKeys('other.example.com', [RFC_DS], [RFC_KEY])).toMatchObject({
       status: 'mismatch',
       matched: [false],
     });
+  });
+
+  it('does not match a DNSKEY without the Zone Key flag', () => {
+    const key = { ...RFC_KEY, flags: RFC_KEY.flags & ~0x0100 };
+
+    expect(linkKeys(ZONE, [RFC_DS], [key]).status).toBe('mismatch');
+  });
+
+  it('does not match a DS with the right digest and a wrong key tag', () => {
+    const ds = buildDs(1);
+
+    expect(
+      linkKeys(ZONE, [{ ...ds, keyTag: ds.keyTag + 1 }], [RFC_KEY]).status,
+    ).toBe('mismatch');
   });
 
   it('matches an RSAMD5 DS by the Appendix B.1 key tag only', () => {
@@ -51,54 +121,37 @@ describe('DS digest linkage', () => {
       algorithm: 1,
       key: Buffer.from([0x01, 0xaa, 0xbb, 0xcc]),
     };
-    const ds = {
-      keyTag: 0xaabb,
-      algorithm: 1,
-      digestType: 1,
-      digest: dsDigest('example.com', key, 1)!,
-    };
-    expect(linkKeys('example.com', [ds], [key]).matched).toEqual([true]);
-    // 0xc177: the general-case checksum, which RSAMD5 does not use.
-    expect(
-      linkKeys('example.com', [{ ...ds, keyTag: 0xc177 }], [key]).matched,
-    ).toEqual([false]);
+    const ds = buildDs(1, { key });
+    const link = (keyTag: number) => linkKeys(ZONE, [{ ...ds, keyTag }], [key]);
+
+    expect(link(0xaabb).matched).toEqual([true]);
+    // 0xc177: the general checksum, which RSAMD5 does not use.
+    expect(link(0xc177).matched).toEqual([false]);
   });
 
-  it('rejects a DNSKEY without the Zone Key flag', () => {
-    const key = { ...RFC_KEY, flags: RFC_KEY.flags & ~0x0100 };
-    expect(linkKeys(ZONE, [RFC_DS], [key]).status).toBe('mismatch');
-  });
+  it('ignores SHA-1 next to a stronger digest, so it cannot hide a broken one', () => {
+    const link = (...dsRecords: DsData[]) =>
+      linkKeys(ZONE, dsRecords, [RFC_KEY]);
+    const broken = (digestType: number) =>
+      buildDs(digestType, { corrupt: true });
 
-  it('rejects a DS whose key tag does not match the DNSKEY', () => {
-    // Correct digest + algorithm but a deliberately wrong key tag: a validator
-    // would never select this key, so it must not count as a match.
-    const ds = dsFor(1);
-    expect(
-      linkKeys(ZONE, [{ ...ds, keyTag: ds.keyTag + 1 }], [RFC_KEY]).status,
-    ).toBe('mismatch');
-  });
-
-  it('ignores SHA-1 next to a stronger digest', () => {
-    const link = (...ds: ReturnType<typeof dsFor>[]) =>
-      linkKeys(ZONE, ds, [RFC_KEY]);
-
-    expect(link(dsFor(2), dsFor(1, RFC_KEY, true))).toMatchObject({
+    expect(link(buildDs(2), broken(1))).toMatchObject({
       status: 'linked',
       matched: [true, false],
     });
-    expect(link(dsFor(1), dsFor(2, RFC_KEY, true)).status).toBe('mismatch');
-    expect(link(dsFor(1), dsFor(4, RFC_KEY, true)).status).toBe('mismatch');
-    expect(link(dsFor(2, RFC_KEY, true), dsFor(4)).status).toBe('linked');
+    expect(link(buildDs(1), broken(2)).status).toBe('mismatch');
+    expect(link(buildDs(1), broken(4)).status).toBe('mismatch');
+    expect(link(broken(2), buildDs(4)).status).toBe('linked');
   });
 
-  it('treats a DS set with only unsupported digests as unsigned', () => {
-    expect(linkKeys(ZONE, [dsFor(3)], [RFC_KEY]).status).toBe('unsigned');
+  it('reads a DS set with only unsupported digests as unsigned', () => {
+    expect(linkKeys(ZONE, [buildDs(3)], [RFC_KEY]).status).toBe('unsigned');
   });
 
-  it('treats a DS for an unsupported signing algorithm as unsigned', () => {
-    // DSA (3): the digest links, but no signature by it can be verified.
+  it('reads a DS for a signing algorithm it cannot verify as unsigned, even when it matches', () => {
     const dsa: DnskeyData = { flags: 257, algorithm: 3, key: Buffer.alloc(64) };
-    expect(linkKeys(ZONE, [dsFor(2, dsa)], [dsa])).toEqual({
+
+    expect(linkKeys(ZONE, [buildDs(2, { key: dsa })], [dsa])).toEqual({
       status: 'unsigned',
       linkedKeys: [],
       matched: [true],

@@ -3,104 +3,97 @@ import { toType } from 'dns-packet/types';
 
 import { canonicalDnsName } from '@/lib/resolvers/base';
 
-// Canonical wire-format encoding (RFC 4034 §6): domain names, DNSKEY RDATA, and
-// the exact byte layout an RRSIG signature is computed over.
+// Canonical wire forms (RFC 4034 §6): the bytes DS digests and RRSIGs cover.
 
-/** Canonical wire-format encoding of a domain name (lowercase, length-prefixed). */
-export const wireName = (name: string): Buffer => {
-  const clean = canonicalDnsName(name);
-  if (clean === '') return Buffer.from([0]); // root
-  const parts: Buffer[] = [];
-  for (const label of clean.split('.')) {
-    const labelBuf = Buffer.from(label, 'ascii');
-    parts.push(Buffer.from([labelBuf.length]), labelBuf);
-  }
-  parts.push(Buffer.from([0]));
-  return Buffer.concat(parts);
+export const encodeName = (name: string): Buffer => {
+  const labels = canonicalDnsName(name).split('.').filter(Boolean);
+
+  return Buffer.concat([
+    ...labels.flatMap((label) => [
+      Buffer.from([label.length]),
+      Buffer.from(label, 'ascii'),
+    ]),
+    Buffer.from([0]),
+  ]);
 };
 
-/** DNSKEY RDATA wire format: flags(2) | protocol(1, always 3) | algorithm(1) | publicKey. */
-export const dnskeyRdata = (
-  key: Pick<DnskeyData, 'flags' | 'algorithm' | 'key'>,
-): Buffer => {
+// RDATA: flags | protocol (always 3) | algorithm | public key.
+export const encodeDnskey = (key: DnskeyData): Buffer => {
   const head = Buffer.alloc(4);
   head.writeUInt16BE(key.flags, 0);
   head.writeUInt8(3, 2);
   head.writeUInt8(key.algorithm, 3);
+
   return Buffer.concat([head, key.key]);
 };
 
-// DNSKEY flags (RFC 4034 §2.1.1, RFC 5011 §7). Decoded here so the bit
-// positions live in exactly one place: every caller asks a named question
-// instead of re-spelling a mask.
-const DNSKEY_ZONE = 0x0100;
-const DNSKEY_REVOKE = 0x0080;
-const DNSKEY_SEP = 0x0001;
+// DNSKEY flag bits (RFC 4034 §2.1.1, RFC 5011 §7).
+const ZONE = 0x0100;
+const REVOKE = 0x0080;
+const SEP = 0x0001;
 
-type KeyFlags = Pick<DnskeyData, 'flags'>;
+export const isZoneKey = (key: DnskeyData): boolean => (key.flags & ZONE) !== 0;
 
-/** Bit 7: the key may sign records in this zone (RFC 4034 §2.1.1). */
-export const isZoneKey = (key: KeyFlags): boolean =>
-  (key.flags & DNSKEY_ZONE) !== 0;
+// Secure Entry Point: by convention the KSK a DS points at.
+export const isSepKey = (key: DnskeyData): boolean => (key.flags & SEP) !== 0;
 
-/** Bit 15: Secure Entry Point, conventionally the KSK a DS points at. */
-export const isSepKey = (key: KeyFlags): boolean =>
-  (key.flags & DNSKEY_SEP) !== 0;
+// A key that revoked itself must not be trusted to sign (RFC 5011 §2.1).
+export const canSign = (key: DnskeyData): boolean =>
+  (key.flags & (ZONE | REVOKE)) === ZONE;
 
-/**
- * A key eligible to make a signature: a zone key that has not revoked itself
- * (bit 8; validators must not trust a revoked key, RFC 5011 §2.1).
- */
-export const isEligibleSigner = (key: KeyFlags): boolean =>
-  isZoneKey(key) && (key.flags & DNSKEY_REVOKE) === 0;
+// RFC 4034 Appendix B. RSAMD5 (B.1) reads the tag off the key's tail instead.
+export const getKeyTag = (key: DnskeyData): number => {
+  const rdata = encodeDnskey(key);
+  if (key.algorithm === 1) return rdata.readUInt16BE(rdata.length - 3);
 
-/** RRSIG RDATA up to (but excluding) the signature, per RFC 4034 §3.1.8.1. */
-export const rrsigSigningPrefix = (rrsig: RrsigData): Buffer | null => {
-  // dns-packet's toType returns 0 for names it doesn't know.
-  const typeCovered = toType(rrsig.typeCovered);
-  if (!typeCovered) return null;
-  const head = Buffer.alloc(18);
-  head.writeUInt16BE(typeCovered, 0);
-  head.writeUInt8(rrsig.algorithm, 2);
-  head.writeUInt8(rrsig.labels, 3);
-  head.writeUInt32BE(rrsig.originalTTL >>> 0, 4);
-  head.writeUInt32BE(rrsig.expiration >>> 0, 8);
-  head.writeUInt32BE(rrsig.inception >>> 0, 12);
-  head.writeUInt16BE(rrsig.keyTag, 16);
-  // Signer's name in canonical (lowercase, uncompressed) wire form.
-  return Buffer.concat([head, wireName(rrsig.signersName)]);
+  let sum = 0;
+  for (const [index, byte] of rdata.entries()) {
+    sum += index & 1 ? byte : byte << 8;
+  }
+
+  return (sum + (sum >> 16)) & 0xffff;
 };
 
-/** One canonical RR: owner | type | class(IN) | originalTTL | rdlen | rdata. */
-export const canonicalRr = (
-  owner: string,
+// owner | type | class IN | original TTL | RDATA length | RDATA.
+const encodeRecord = (
+  owner: Buffer,
   type: number,
-  originalTTL: number,
+  ttl: number,
   rdata: Buffer,
 ): Buffer => {
   const head = Buffer.alloc(10);
   head.writeUInt16BE(type, 0);
-  head.writeUInt16BE(1, 2); // class IN
-  head.writeUInt32BE(originalTTL >>> 0, 4);
+  head.writeUInt16BE(1, 2);
+  head.writeUInt32BE(ttl, 4);
   head.writeUInt16BE(rdata.length, 8);
-  return Buffer.concat([wireName(owner), head, rdata]);
+
+  return Buffer.concat([owner, head, rdata]);
 };
 
-/** Key tag computation per RFC 4034 Appendix B (general case). */
-const computeKeyTag = (rdata: Buffer): number => {
-  let ac = 0;
-  for (let i = 0; i < rdata.length; i++) {
-    ac += i & 1 ? rdata[i] : rdata[i] << 8;
-  }
-  ac += (ac >> 16) & 0xffff;
-  return ac & 0xffff;
-};
+// What an RRSIG signs (RFC 4034 §3.1.8.1): its RDATA up to the signature, then
+// the RRset in canonical order. A record served twice counts once (§6.3), or a
+// valid signature reads as bogus.
+export const encodeSignedData = (
+  rrsig: RrsigData,
+  ownerName: string,
+  rdatas: Buffer[],
+): Buffer => {
+  const type = toType(rrsig.typeCovered);
+  const owner = encodeName(ownerName);
 
-/** Key tag of a DNSKEY, including the RSAMD5 exception (RFC 4034 Appendix B.1). */
-export const dnskeyKeyTag = (
-  key: Pick<DnskeyData, 'flags' | 'algorithm' | 'key'>,
-): number => {
-  const rdata = dnskeyRdata(key);
-  if (key.algorithm === 1) return (rdata.at(-3)! << 8) | rdata.at(-2)!;
-  return computeKeyTag(rdata);
+  const head = Buffer.alloc(18);
+  head.writeUInt16BE(type, 0);
+  head.writeUInt8(rrsig.algorithm, 2);
+  head.writeUInt8(rrsig.labels, 3);
+  head.writeUInt32BE(rrsig.originalTTL, 4);
+  head.writeUInt32BE(rrsig.expiration, 8);
+  head.writeUInt32BE(rrsig.inception, 12);
+  head.writeUInt16BE(rrsig.keyTag, 16);
+
+  const records = rdatas
+    .toSorted(Buffer.compare)
+    .filter((rdata, index, sorted) => !sorted[index - 1]?.equals(rdata))
+    .map((rdata) => encodeRecord(owner, type, rrsig.originalTTL, rdata));
+
+  return Buffer.concat([head, encodeName(rrsig.signersName), ...records]);
 };
