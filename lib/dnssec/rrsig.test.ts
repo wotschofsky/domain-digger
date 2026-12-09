@@ -2,6 +2,7 @@ import type { DnskeyData, RrsigData } from 'dns-packet';
 import { describe, expect, it, vi } from 'vitest';
 
 import type * as Algorithms from './algorithms';
+import type * as Wire from './wire';
 import { verifyWithDnskey } from './algorithms';
 import { checkRrsetSignatures } from './rrsig';
 import { generateSigner, signDnskeyRrset } from './test-helpers';
@@ -13,13 +14,24 @@ import {
   WSKY_DNSKEYS,
   WSKY_NOW,
 } from './test-vectors';
-import { encodeDnskey, getKeyTag } from './wire';
+import { encodeDnskey, encodeSignedData, getKeyTag } from './wire';
 
-// Counts signature verifications while keeping the real crypto.
+// Counts signature verifications, RRset encodings and key tag computations
+// while keeping the real implementations.
 vi.mock('./algorithms', async (importOriginal) => {
   const actual = await importOriginal<typeof Algorithms>();
 
   return { ...actual, verifyWithDnskey: vi.fn(actual.verifyWithDnskey) };
+});
+
+vi.mock('./wire', async (importOriginal) => {
+  const actual = await importOriginal<typeof Wire>();
+
+  return {
+    ...actual,
+    encodeSignedData: vi.fn(actual.encodeSignedData),
+    getKeyTag: vi.fn(actual.getKeyTag),
+  };
 });
 
 // Generated signatures are valid from 1000 to 2000 and judged at 1500.
@@ -204,11 +216,16 @@ describe('checkRrsetSignatures', () => {
       signersName: 'example',
       signature: Buffer.alloc(64, n),
     }));
-    vi.mocked(verifyWithDnskey).mockClear();
 
     expect(new Set(keys.map(getKeyTag)).size).toBe(1);
+    vi.clearAllMocks();
+
     expect(checkKeySet({ keys, rrsigs })).toBe('invalid');
     expect(verifyWithDnskey).toHaveBeenCalledTimes(8);
+    // Work past the budget is skipped too: one RRset encoding for the RRSIG
+    // that spent it, one tag per key.
+    expect(encodeSignedData).toHaveBeenCalledTimes(1);
+    expect(getKeyTag).toHaveBeenCalledTimes(16);
   });
 
   it('spends the check budget on the longest-lived RRSIG first, whatever the answer order', () => {

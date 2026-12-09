@@ -37,7 +37,7 @@ export type DsLink = {
   // authenticated (RFC 4035 §5.2). mismatch: the deciding DS records match no
   // key.
   status: 'unsigned' | 'mismatch' | 'linked';
-  // The keys the deciding DS records vouch for, each once.
+  // The keys the deciding DS records vouch for, in DS order, each once.
   linkedKeys: DnskeyData[];
   // Per DS record, in input order: whether it matches a key, deciding or not.
   matched: boolean[];
@@ -56,22 +56,31 @@ export const linkKeys = (
   );
 
   const hasStrong = usable.some((ds) => ds.digestType !== SHA1);
-  const deciding = usable.filter((ds) => !hasStrong || ds.digestType !== SHA1);
+  const deciding = new Set(
+    usable.filter((ds) => !hasStrong || ds.digestType !== SHA1),
+  );
 
-  const linkedKeys = keys.filter((key) =>
-    deciding.some((ds) => matchesKey(ds, key, zoneName)),
+  const matches = dsRecords.map((ds) =>
+    keys.filter((key) => matchesKey(ds, key, zoneName)),
+  );
+
+  // Keyed by RDATA: a key that several DS records match, or that the answer
+  // repeats, is linked once.
+  const linkedKeys = new Map(
+    matches
+      .filter((_, index) => deciding.has(dsRecords[index]))
+      .flat()
+      .map((key) => [encodeDnskey(key).toString('hex'), key]),
   );
 
   return {
     status:
-      deciding.length === 0
+      deciding.size === 0
         ? 'unsigned'
-        : linkedKeys.length === 0
+        : linkedKeys.size === 0
           ? 'mismatch'
           : 'linked',
-    linkedKeys,
-    matched: dsRecords.map((ds) =>
-      keys.some((key) => matchesKey(ds, key, zoneName)),
-    ),
+    linkedKeys: [...linkedKeys.values()],
+    matched: matches.map((matching) => matching.length > 0),
   };
 };

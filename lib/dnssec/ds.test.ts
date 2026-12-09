@@ -44,10 +44,25 @@ describe('linkKeys', () => {
     });
   });
 
-  it('links a key once when several DS records match it', () => {
-    const link = linkKeys(ZONE, [buildDs(2), buildDs(4)], [RFC_KEY]);
+  it('links a key once when several DS records match it or the answer repeats it', () => {
+    const link = linkKeys(
+      ZONE,
+      [buildDs(2), buildDs(4)],
+      [RFC_KEY, { ...RFC_KEY }],
+    );
 
     expect(link.linkedKeys).toEqual([RFC_KEY]);
+  });
+
+  it('lists linked keys in the order of the DS records that link them', () => {
+    const other = { ...RFC_KEY, flags: 257 };
+    const link = linkKeys(
+      ZONE,
+      [buildDs(2, { key: other }), buildDs(2)],
+      [RFC_KEY, other],
+    );
+
+    expect(link.linkedKeys).toEqual([other, RFC_KEY]);
   });
 
   it('does not match a DS hashed over another owner name', () => {

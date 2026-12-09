@@ -55,9 +55,9 @@ const findMetadataFailure = (
   if (now > rrsig.expiration) return 'expired';
 };
 
-// The longest-lived signature that verifies wins. With none, the outcome names
-// the failure that best explains why: expired before not-yet-valid before
-// invalid.
+// The longest-lived signature that verifies within the budget wins. With none,
+// the outcome names the failure that best explains why: expired before
+// not-yet-valid before invalid.
 export const checkRrsetSignatures = (
   params: RrsetSignatureParams,
 ): RrsetSignatureCheck => {
@@ -69,16 +69,19 @@ export const checkRrsetSignatures = (
     .toSorted((a, b) => b.expiration - a.expiration);
   if (covering.length === 0) return { outcome: 'missing' };
 
-  const signers = trustedKeys.filter(canSign);
+  // Tagged once: an answer can pair hundreds of RRSIGs with hundreds of keys.
+  const signers = trustedKeys
+    .filter(canSign)
+    .map((key) => ({ key, tag: getKeyTag(key) }));
   const failed: Partial<Record<RrsigFailure, RrsigData>> = {};
-  let verifications = 0;
+  let budget = MAX_VERIFICATIONS;
 
   for (const rrsig of covering) {
-    // A key tag is a checksum, not an identifier: keys can share one, so every
-    // key that matches gets its try.
+    // A key tag is a checksum, not an identifier: keys can share one, so each
+    // key that matches is tried while the budget lasts.
     const candidates = signers.filter(
-      (key) =>
-        key.algorithm === rrsig.algorithm && getKeyTag(key) === rrsig.keyTag,
+      ({ key, tag }) =>
+        key.algorithm === rrsig.algorithm && tag === rrsig.keyTag,
     );
     if (candidates.length === 0) continue;
 
@@ -88,15 +91,16 @@ export const checkRrsetSignatures = (
       continue;
     }
 
-    const signedData = encodeSignedData(rrsig, ownerName, rdatas);
+    const affordable = candidates.slice(0, budget);
+    budget -= affordable.length;
 
-    for (const key of candidates) {
-      if (verifications === MAX_VERIFICATIONS) break;
-      verifications++;
-
-      if (verifyWithDnskey(key, signedData, rrsig.signature)) {
-        return { outcome: 'valid', rrsig };
-      }
+    // Past the budget the RRset is not encoded either.
+    if (affordable.length > 0) {
+      const signedData = encodeSignedData(rrsig, ownerName, rdatas);
+      const isValid = affordable.some(({ key }) =>
+        verifyWithDnskey(key, signedData, rrsig.signature),
+      );
+      if (isValid) return { outcome: 'valid', rrsig };
     }
 
     failed.invalid ??= rrsig;

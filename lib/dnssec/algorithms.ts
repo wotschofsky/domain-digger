@@ -4,7 +4,7 @@ import type { DnskeyData } from 'dns-packet';
 
 type Verifier =
   | { kty: 'RSA'; hash: string }
-  | { kty: 'EC'; hash: string; crv: string }
+  | { kty: 'EC'; hash: string; crv: string; keyBytes: number }
   // EdDSA hashes internally.
   | { kty: 'OKP'; hash: null; crv: string };
 
@@ -22,11 +22,11 @@ const SIGNING: Record<number, { name: string; verifier?: Verifier }> = {
   12: { name: 'ECC-GOST' },
   13: {
     name: 'ECDSAP256SHA256',
-    verifier: { kty: 'EC', hash: 'sha256', crv: 'P-256' },
+    verifier: { kty: 'EC', hash: 'sha256', crv: 'P-256', keyBytes: 64 },
   },
   14: {
     name: 'ECDSAP384SHA384',
-    verifier: { kty: 'EC', hash: 'sha384', crv: 'P-384' },
+    verifier: { kty: 'EC', hash: 'sha384', crv: 'P-384', keyBytes: 96 },
   },
   15: { name: 'ED25519', verifier: { kty: 'OKP', hash: null, crv: 'Ed25519' } },
   16: { name: 'ED448', verifier: { kty: 'OKP', hash: null, crv: 'Ed448' } },
@@ -70,6 +70,10 @@ const toJwk = (verifier: Verifier, key: Buffer): JsonWebKey => {
       };
     }
     case 'EC': {
+      // Node reads a coordinate as an integer of any length, so a padded key
+      // would pass. RFC 6605 §4 fixes the length.
+      if (key.length !== verifier.keyBytes) throw new Error('Bad key length');
+
       const half = key.length / 2;
 
       return {
