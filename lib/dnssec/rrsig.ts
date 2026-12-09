@@ -56,8 +56,8 @@ const findMetadataFailure = (
 };
 
 // Longest-lived first, so the budget goes to the signatures that would win.
-// The other fields break ties, so the answer's order changes neither the
-// outcome nor what the page shows.
+// Ties fall to the fields below before the answer's order, which then no
+// longer changes the outcome.
 const compareRrsigs = (a: RrsigData, b: RrsigData): number =>
   b.expiration - a.expiration ||
   a.keyTag - b.keyTag ||

@@ -51,6 +51,11 @@ export const linkKeys = (
   dsRecords: DsData[],
   keys: DnskeyData[],
 ): DsLink => {
+  // Without DS records the zone is unsigned whatever keys it serves.
+  if (dsRecords.length === 0) {
+    return { status: 'unsigned', linkedKeys: [], matched: [] };
+  }
+
   const usable = dsRecords.filter(
     (ds) => getDigestHash(ds.digestType) && canVerifyAlgorithm(ds.algorithm),
   );

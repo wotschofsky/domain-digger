@@ -83,6 +83,17 @@ describe('linkKeys', () => {
     expect(vi.mocked(encodeDnskey).mock.calls.length).toBeLessThan(40 * 40);
   });
 
+  it('inspects no key when the zone has no DS records', () => {
+    vi.mocked(encodeDnskey).mockClear();
+
+    expect(linkKeys(ZONE, [], [RFC_KEY])).toEqual({
+      status: 'unsigned',
+      linkedKeys: [],
+      matched: [],
+    });
+    expect(encodeDnskey).not.toHaveBeenCalled();
+  });
+
   it('does not match a DS hashed over another owner name', () => {
     expect(linkKeys('other.example.com', [RFC_DS], [RFC_KEY])).toMatchObject({
       status: 'mismatch',

@@ -246,7 +246,7 @@ describe('checkRrsetSignatures', () => {
     expect(checkKeySet({ keys, rrsigs: [genuine, ...forged] })).toBe('valid');
   });
 
-  it('tries RRSIGs with equal expiration in one order, whatever the answer order', () => {
+  it('breaks ties between equal expirations by inception and signature bytes, not by the answer order', () => {
     const signer = generateSigner(13);
     const keys = [signer.dnskey];
     const genuine = signDnskeyRrset('example', keys, signer, {
