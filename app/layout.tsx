@@ -52,7 +52,7 @@ const RootLayout: FC<RootLayoutProps> = ({ children }) => {
         </Providers>
 
         <Toaster />
-        <SpeedInsights />
+        <SpeedInsights sampleRate={0.25} />
         <Analytics />
       </body>
     </html>
