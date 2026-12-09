@@ -17,7 +17,8 @@ export type RdapContact = {
 // Says when the registry's database was exported, nothing about the domain.
 const DATABASE_EVENT = 'last update of RDAP database';
 
-// Listed first and in this order; other events keep the registry's name.
+// Listed first and in this order; other events keep the registry's name,
+// capitalized.
 const EVENT_LABELS = new Map([
   ['registration', 'Registered'],
   ['expiration', 'Expires'],
@@ -131,7 +132,8 @@ const readContact = (
 ): RdapContact => {
   const name = readName(entity);
   const organization = readOrganization(entity);
-  const [, parameters, , address] = findProperty(entity, 'adr');
+  const [, addressParameters, , address] = findProperty(entity, 'adr');
+  const { label, cc } = isObject(addressParameters) ? addressParameters : {};
   const registrarId = listObjects(entity.publicIds).find(
     ({ type }) => type === 'IANA Registrar ID',
   );
@@ -141,8 +143,12 @@ const readContact = (
     name,
     organization: organization === name ? '' : organization,
     ianaId: toText(registrarId?.identifier),
-    // The country may only be given as a parameter (RFC 7095 §3.3.1.3).
-    address: joinText(address, isObject(parameters) ? parameters.cc : ''),
+    // The address may come as one label with empty components, and the
+    // country only as a parameter (RFC 9083 appendix C, RFC 8605 §3.1).
+    address: joinText(
+      joinText(address) ? address : toText(label).split('\n'),
+      cc,
+    ),
     phone: toText(readProperty(entity, 'tel')).replace(/^tel:/, ''),
     email: toText(readProperty(entity, 'email')),
   };
@@ -278,8 +284,13 @@ export class RdapRecord {
     );
   }
 
-  // The registry's answer as indented JSON.
+  // The registry's answer as indented JSON. Empty for one nested so deep that
+  // formatting it overflows the stack.
   get raw() {
-    return JSON.stringify(this.domain, null, 2);
+    try {
+      return JSON.stringify(this.domain, null, 2);
+    } catch {
+      return '';
+    }
   }
 }

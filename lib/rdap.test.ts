@@ -51,6 +51,14 @@ describe('lookupRdap', () => {
     );
   });
 
+  it('finds the server for a name in upper case', async () => {
+    serve(
+      services([['com'], ['https://rdap.verisign.com/com/v1/']]),
+      domainObject,
+    );
+    expect(await lookupRdap('Example.COM')).toMatchObject({ status: 'found' });
+  });
+
   it('asks an unlisted server for a TLD the bootstrap file omits', async () => {
     serve(
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),

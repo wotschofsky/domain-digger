@@ -10,7 +10,14 @@ describe('formatRelativeTime', () => {
     ['2026-11-20T12:00:00Z', '18 days ago'],
     ['2026-12-07T08:00:00Z', 'yesterday'],
     ['2026-12-08T15:13:05Z', 'today'],
-    ['2028-09-14T04:00:00Z', 'next year'],
+    // Day words follow the calendar, not 24-hour spans.
+    ['2026-12-06T17:00:00Z', '2 days ago'],
+    ['2026-12-09T00:01:00Z', 'tomorrow'],
+    // Never "next year" or "last month", which name a calendar period.
+    ['2028-09-14T04:00:00Z', 'in 1 year'],
+    ['2026-11-08T10:00:00Z', '1 month ago'],
+    ['2027-12-08T10:00:00Z', 'in 1 year'],
+    ['2027-12-07T10:00:00Z', 'in 11 months'],
   ])('reads %s as %s', (date, expected) => {
     expect(
       formatRelativeTime(new Date(date), new Date('2026-12-08T16:00:00Z')),

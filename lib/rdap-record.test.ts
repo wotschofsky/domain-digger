@@ -468,6 +468,41 @@ describe('RdapRecord', () => {
     expect(record.statuses).toEqual([{ name, description }]);
   });
 
+  it('reads an address given only as a label (RFC 9083 appendix C)', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant'],
+          vcardArray: [
+            'vcard',
+            [
+              [
+                'adr',
+                { label: '123 Maple Ave\nVancouver BC 1239\n', cc: 'CA' },
+                'text',
+                ['', '', '', '', '', '', ''],
+              ],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.contacts).toMatchObject([
+      { role: 'Registrant', address: '123 Maple Ave, Vancouver BC 1239, CA' },
+    ]);
+  });
+
+  it('has no raw text, without throwing, for an answer nested too deep to format', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      notices: JSON.parse('['.repeat(20_000) + ']'.repeat(20_000)),
+    });
+
+    expect(record.raw).toBe('');
+  });
+
   it('keeps the answer as indented JSON', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',

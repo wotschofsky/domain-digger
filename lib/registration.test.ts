@@ -173,11 +173,25 @@ describe('lookupRegistrationData', () => {
     },
   );
 
-  it('has nothing to show when no WHOIS server sent any text', async () => {
+  it('has nothing to show when RDAP has no server and no WHOIS server sent any text', async () => {
     lookupRdap.mockResolvedValue({ status: 'unsupported' });
     lookupWhois.mockResolvedValue([]);
     expect(await lookupRegistrationData('example.com')).toBeNull();
   });
+
+  it.each([
+    ['The registry is rate limiting us', 'rate-limited'],
+    ['WHOIS lookup failed', 'failed'],
+  ])(
+    'fails retryably with "%s", not as not found, when RDAP is %s and WHOIS sent no text',
+    async (title, status) => {
+      lookupRdap.mockResolvedValue({ status });
+      lookupWhois.mockResolvedValue([]);
+      await expect(lookupRegistrationData('example.com')).rejects.toMatchObject(
+        { payload: { title, retryable: true } },
+      );
+    },
+  );
 
   it.each([
     // A rate limit is worth a later try whatever WHOIS said.

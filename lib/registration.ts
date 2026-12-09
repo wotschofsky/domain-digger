@@ -84,6 +84,12 @@ export const lookupRegistration = async (
   };
 };
 
+const createFailure = (rdap: RdapResult['status'], cause?: unknown) =>
+  new UserFacingError(
+    FAILURE_MESSAGES[classifyFailure(rdap, hasNoWhoisServer(cause))],
+    { cause },
+  );
+
 // What a registry published about a domain, as RDAP's record or as the text
 // each WHOIS server sent.
 export type RegistrationData =
@@ -91,8 +97,9 @@ export type RegistrationData =
   | { source: 'whois'; responses: [server: string, raw: string][] };
 
 // Null when there is nothing to show: the registry does not know the name, or
-// no WHOIS server sent any text. Unlike lookupRegistration, it asks about the
-// name as given, so a caller can force a lookup below the registrable domain.
+// it has no RDAP server and no WHOIS server sent any text. Unlike
+// lookupRegistration, it asks about the name as given, so a caller can force a
+// lookup below the registrable domain.
 export const lookupRegistrationData = async (
   domain: string,
 ): Promise<RegistrationData | null> => {
@@ -108,10 +115,13 @@ export const lookupRegistrationData = async (
   try {
     responses = await lookupWhois(domain);
   } catch (error) {
-    const failure = classifyFailure(rdap.status, hasNoWhoisServer(error));
-
-    throw new UserFacingError(FAILURE_MESSAGES[failure], { cause: error });
+    throw createFailure(rdap.status, error);
   }
 
-  return responses.length ? { source: 'whois', responses } : null;
+  if (responses.length) return { source: 'whois', responses };
+
+  // After a failed RDAP lookup a later try can still find the record.
+  if (rdap.status !== 'unsupported') throw createFailure(rdap.status);
+
+  return null;
 };

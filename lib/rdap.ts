@@ -4,7 +4,7 @@ import { isRdapDomain, RdapRecord } from './rdap-record';
 import { serializeError } from './utils';
 
 export type RdapResult =
-  // server is the hostname that answered.
+  // server is the hostname asked; a redirect can make another one answer.
   | { status: 'found'; server: string; record: RdapRecord }
   // The registry does not know the name.
   | { status: 'not-found' }
@@ -72,7 +72,7 @@ const getRdapServer = async (
 // Never rejects: a failed lookup is logged here, the only place that sees
 // its cause, and reported as a status.
 export const lookupRdap = async (domain: string): Promise<RdapResult> => {
-  const server = await getRdapServer(domain.split('.').at(-1)!);
+  const server = await getRdapServer(domain.split('.').at(-1)!.toLowerCase());
   if (server === null) return { status: 'unsupported' };
   if (server === undefined) return { status: 'failed' };
 
