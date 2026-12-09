@@ -6,9 +6,9 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 
-import { algorithmName, digestName } from '@/lib/dnssec/algorithms';
-import type { RdapContact, RdapRecord } from '@/lib/rdap-record';
-import { relativeTime } from '@/lib/relative-time';
+import { getAlgorithmName, getDigestName } from '@/lib/dnssec/algorithms';
+import { type RdapContact, type RdapRecord, toDay } from '@/lib/rdap-record';
+import { formatRelativeTime } from '@/lib/relative-time';
 
 import { DomainLink } from '../../../../_components/domain-link';
 
@@ -33,16 +33,16 @@ const Note: FC<{ children: ReactNode }> = ({ children }) => (
 type EventRowProps = RdapRecord['events'][number] & { now: Date };
 
 const EventRow: FC<EventRowProps> = ({ label, date, now }) => {
-  const parsed = new Date(date);
+  const day = toDay(date);
   // A date the registry formats in its own way is shown as sent.
-  if (isNaN(parsed.getTime())) return <Row label={label}>{date}</Row>;
+  if (!day) return <Row label={label}>{date}</Row>;
 
   return (
     <Row label={label}>
       <time dateTime={date} className="tabular-nums">
-        {parsed.toISOString().slice(0, 10)}
+        {day}
       </time>
-      <Note>{relativeTime(parsed, now)}</Note>
+      <Note>{formatRelativeTime(new Date(date), now)}</Note>
     </Row>
   );
 };
@@ -141,7 +141,7 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
           {record.dsRecords.map((ds) => (
             <Note key={`${ds.keyTag}-${ds.digest}`}>
               DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
-              {algorithmName(ds.algorithm)} · {digestName(ds.digestType)}
+              {getAlgorithmName(ds.algorithm)} · {getDigestName(ds.digestType)}
             </Note>
           ))}
         </Row>

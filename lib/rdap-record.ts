@@ -1,4 +1,6 @@
-import type { RdapDomain, RdapEntity } from './rdap';
+// Only objectClassName is checked: the rest is untrusted JSON, so every read
+// below checks the type it gets and a malformed member reads as empty.
+type RdapDomain = { objectClassName: 'domain'; [member: string]: unknown };
 
 export type RdapContact = {
   // "Registrar", "Registrar abuse contact", "Registrant, technical".
@@ -59,24 +61,102 @@ const STATUS_DESCRIPTIONS = new Map([
   ],
 ]);
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const toList = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : [];
+
+const listObjects = (value: unknown) => toList(value).filter(isObject);
+
+// Errors arrive as a 200 with an error object from some servers.
+export const isRdapDomain = (body: unknown): body is RdapDomain =>
+  isObject(body) && body.objectClassName === 'domain';
+
+// Null for a timestamp that is no date. An RFC 3339 timestamp leads with the
+// registry's own day, which converting to UTC can move by one.
+export const toDay = (timestamp: string) => {
+  const date = new Date(timestamp);
+  if (isNaN(date.getTime())) return null;
+
+  return (
+    /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0] ?? date.toISOString().slice(0, 10)
+  );
+};
+
+// Registries also send numbers where a string belongs.
+const toText = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim()
+    : '';
+
+// A structured jCard value lists components that can be lists themselves
+// (RFC 7095 §3.3.1.3). Deeper nesting is not walked.
+const joinText = (...values: unknown[]) =>
+  values.flat(2).map(toText).filter(Boolean).join(', ');
+
 const capitalize = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1);
 
-// Registries send strings, numbers, null and, for structured jCard
-// properties such as adr, nested lists of strings.
-const text = (value: unknown): string => {
-  if (Array.isArray(value)) return value.map(text).filter(Boolean).join(', ');
-  return typeof value === 'string' || typeof value === 'number'
-    ? String(value).trim()
-    : '';
+// A jCard is ['vcard', [[name, parameters, type, value], ...]].
+const findProperty = (entity: Record<string, unknown>, name: string) => {
+  const [, properties] = toList(entity.vcardArray);
+  const property = toList(properties).find(
+    (property) => toList(property)[0] === name,
+  );
+
+  return toList(property);
 };
 
-const property = (entity: RdapEntity, name: string) =>
-  entity.vcardArray?.[1].find(([property]) => property === name);
+const readProperty = (entity: Record<string, unknown>, name: string) =>
+  findProperty(entity, name)[3];
+
+// ORG is structured and leads with the name (RFC 6350 §6.6.4).
+const readOrganization = (entity: Record<string, unknown>) => {
+  const organization = readProperty(entity, 'org');
+
+  return toText(Array.isArray(organization) ? organization[0] : organization);
+};
 
 // Some ccTLD registries (.ch, .li) name an entity by its organization only.
-const entityName = (entity: RdapEntity) =>
-  text(property(entity, 'fn')?.[3]) || text(property(entity, 'org')?.[3]);
+const readName = (entity: Record<string, unknown>) =>
+  toText(readProperty(entity, 'fn')) || readOrganization(entity);
+
+const readRoles = (entity: Record<string, unknown>) =>
+  joinText(toList(entity.roles));
+
+const readContact = (
+  entity: Record<string, unknown>,
+  role: string,
+): RdapContact => {
+  const name = readName(entity);
+  const organization = readOrganization(entity);
+  const [, parameters, , address] = findProperty(entity, 'adr');
+  const registrarId = listObjects(entity.publicIds).find(
+    ({ type }) => type === 'IANA Registrar ID',
+  );
+
+  return {
+    role,
+    name,
+    organization: organization === name ? '' : organization,
+    ianaId: toText(registrarId?.identifier),
+    // The country may only be given as a parameter (RFC 7095 §3.3.1.3).
+    address: joinText(address, isObject(parameters) ? parameters.cc : ''),
+    phone: toText(readProperty(entity, 'tel')).replace(/^tel:/, ''),
+    email: toText(readProperty(entity, 'email')),
+  };
+};
+
+// Not toText: Node reads a number such as 0 as a date in 2000.
+const readDate = (event: Record<string, unknown>) =>
+  typeof event.eventDate === 'string' ? event.eventDate.trim() : '';
+
+const rankEvent = (action: string) => {
+  const rank = [...EVENT_LABELS.keys()].indexOf(action);
+
+  return rank === -1 ? EVENT_LABELS.size : rank;
+};
 
 // "client" statuses are set by the registrar, "server" ones by the registry.
 // Some registries send the EPP spelling (clientHold) instead of RDAP's.
@@ -89,121 +169,113 @@ const describeStatus = (status: string): string | null => {
   if (restriction === 'hold') {
     return `The ${who} has taken the domain out of the DNS, so it does not resolve.`;
   }
+
   const action = PROHIBITED_ACTIONS.get(
     restriction.replace(/ prohibited$/, ''),
   );
+
   return action ? `The ${who} blocks ${action}.` : null;
 };
 
-const readDetails = (entity: RdapEntity): Omit<RdapContact, 'role'> => {
-  const name = entityName(entity);
-  const organization = text(property(entity, 'org')?.[3]);
-  const address = property(entity, 'adr');
-
-  return {
-    name,
-    organization: organization === name ? '' : organization,
-    ianaId: text(
-      entity.publicIds?.find(({ type }) => type === 'IANA Registrar ID')
-        ?.identifier,
-    ),
-    // The country may only be given as a parameter (RFC 7095 §3.3.1.3).
-    address: text([address?.[3], address?.[1].cc]),
-    phone: text(property(entity, 'tel')?.[3]).replace(/^tel:/, ''),
-    email: text(property(entity, 'email')?.[3]),
-  };
-};
-
-// An entity's own contacts, such as a registrar's abuse desk, follow it.
-const readContacts = (
-  entities: RdapEntity[] = [],
-  parent?: string,
-): RdapContact[] =>
-  entities.flatMap((entity) => {
-    const roles = (entity.roles ?? []).join(', ');
-    const role = parent
-      ? [parent, roles, 'contact'].filter(Boolean).join(' ')
-      : capitalize(roles || 'contact');
-    const details = readDetails(entity);
-
-    return [
-      ...(Object.values(details).some(Boolean) ? [{ role, ...details }] : []),
-      ...readContacts(entity.entities, role),
-    ];
-  });
-
-const eventRank = (action: string) => {
-  const rank = [...EVENT_LABELS.keys()].indexOf(action);
-  return rank === -1 ? EVENT_LABELS.size : rank;
-};
-
-// What the app reads of a registry's RDAP answer about a domain. Members
-// the registry gave no value for, redacted contacts among them, are empty.
+// A registry's RDAP answer about a domain. What it gives no value for,
+// redacted contacts among them, reads as empty.
 export class RdapRecord {
   constructor(private readonly domain: RdapDomain) {}
 
+  private get secureDns() {
+    return isObject(this.domain.secureDNS) ? this.domain.secureDNS : {};
+  }
+
   get name() {
-    return text(this.domain.ldhName).toLowerCase();
+    return toText(this.domain.ldhName).toLowerCase();
   }
 
   get registryId() {
-    return text(this.domain.handle);
+    return toText(this.domain.handle);
   }
 
   get events() {
-    return (this.domain.events ?? [])
-      .filter(
-        ({ eventAction, eventDate }) =>
-          eventAction !== DATABASE_EVENT && text(eventDate),
-      )
-      .toSorted((a, b) => eventRank(a.eventAction) - eventRank(b.eventAction))
-      .map(({ eventAction, eventDate }) => ({
-        label: EVENT_LABELS.get(eventAction) ?? capitalize(eventAction),
-        date: eventDate,
+    return listObjects(this.domain.events)
+      .map((event) => ({
+        action: toText(event.eventAction),
+        date: readDate(event),
+      }))
+      .filter(({ action, date }) => action && action !== DATABASE_EVENT && date)
+      .toSorted((a, b) => rankEvent(a.action) - rankEvent(b.action))
+      .map(({ action, date }) => ({
+        label: EVENT_LABELS.get(action) ?? capitalize(action),
+        date,
       }));
   }
 
   get registeredAt() {
-    return text(
-      this.domain.events?.find(
-        ({ eventAction }) => eventAction === 'registration',
-      )?.eventDate,
+    const registration = listObjects(this.domain.events).find(
+      ({ eventAction }) => eventAction === 'registration',
     );
+
+    return registration ? readDate(registration) : '';
   }
 
   get registrar() {
-    const registrar = this.domain.entities?.find(({ roles }) =>
-      roles?.includes('registrar'),
+    const registrar = listObjects(this.domain.entities).find(({ roles }) =>
+      toList(roles).includes('registrar'),
     );
-    return registrar ? entityName(registrar) : '';
+
+    return registrar ? readName(registrar) : '';
   }
 
+  // An entity's own contacts, such as a registrar's abuse desk, follow it.
+  // Contacts nested deeper than that are not walked.
   get contacts() {
-    return readContacts(this.domain.entities);
+    return listObjects(this.domain.entities)
+      .flatMap((entity) => {
+        const role = capitalize(readRoles(entity) || 'contact');
+
+        return [
+          readContact(entity, role),
+          ...listObjects(entity.entities).map((contact) =>
+            readContact(
+              contact,
+              [role, readRoles(contact), 'contact'].filter(Boolean).join(' '),
+            ),
+          ),
+        ];
+      })
+      .filter((contact) =>
+        Object.entries(contact).some(([key, value]) => key !== 'role' && value),
+      );
   }
 
   get statuses() {
-    return (this.domain.status ?? []).map((name) => ({
-      name,
-      description: describeStatus(name),
-    }));
+    return toList(this.domain.status)
+      .map(toText)
+      .filter(Boolean)
+      .map((name) => ({ name, description: describeStatus(name) }));
   }
 
   get nameservers() {
-    return (this.domain.nameservers ?? [])
-      .map(({ ldhName }) => text(ldhName).toLowerCase())
+    return listObjects(this.domain.nameservers)
+      .map(({ ldhName }) => toText(ldhName).toLowerCase())
       .filter(Boolean);
   }
 
   get delegation() {
-    const signed = this.domain.secureDNS?.delegationSigned;
+    const signed = this.secureDns.delegationSigned;
     if (typeof signed !== 'boolean') return null;
+
     // The wording gTLD WHOIS answers use.
     return signed ? 'signedDelegation' : 'unsigned';
   }
 
   get dsRecords() {
-    return this.domain.secureDNS?.dsData ?? [];
+    return listObjects(this.secureDns.dsData).flatMap(
+      ({ keyTag, algorithm, digestType, digest }) =>
+        typeof keyTag === 'number' &&
+        typeof algorithm === 'number' &&
+        typeof digestType === 'number'
+          ? [{ keyTag, algorithm, digestType, digest: toText(digest) }]
+          : [],
+    );
   }
 
   // The registry's answer as indented JSON.

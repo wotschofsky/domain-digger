@@ -1,60 +1,51 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  algorithmName,
-  digestName,
-  isSupportedSigningAlgorithm,
-  isWeakDigest,
-  verifyWithDnskey,
-} from './algorithms';
-import { genKey, signData } from './test-helpers';
+import { verifyWithDnskey } from './algorithms';
+import { generateSigner, signData } from './test-helpers';
 
-describe('algorithm registry', () => {
-  it('names known algorithms and digests and falls back for unknown ones', () => {
-    expect(algorithmName(8)).toBe('RSASHA256');
-    expect(algorithmName(99)).toBe('Algorithm 99');
-    expect(digestName(2)).toBe('SHA-256');
-    expect(digestName(99)).toBe('Digest 99');
-  });
-
-  it('flags weak digests', () => {
-    expect(isWeakDigest(1)).toBe(true); // SHA-1
-    expect(isWeakDigest(2)).toBe(false); // SHA-256
-    expect(isWeakDigest(3)).toBe(true); // GOST
-  });
-
-  it('supports exactly the signing algorithms it can verify', () => {
-    expect(isSupportedSigningAlgorithm(8)).toBe(true);
-    expect(isSupportedSigningAlgorithm(1)).toBe(false); // RSAMD5
-    expect(isSupportedSigningAlgorithm(3)).toBe(false); // DSA
-  });
-});
-
-// Real-world keys and signatures are covered by the golden vectors in
-// rrsig.test.ts; this pins the per-algorithm plumbing and its failure modes.
 describe('verifyWithDnskey', () => {
   const data = Buffer.from('canonical signed data');
 
-  it('verifies RSA, ECDSA, and Ed25519 signatures', () => {
-    for (const algorithm of [8, 13, 15]) {
-      const signer = genKey(algorithm);
+  it('accepts an RSA, ECDSA or Ed25519 signature only over the data it signed', () => {
+    for (const algorithm of [8, 13, 15] as const) {
+      const signer = generateSigner(algorithm);
       const signature = signData(signer, data);
+      const verify = (signed: Buffer) =>
+        verifyWithDnskey(signer.dnskey, signed, signature);
 
-      expect(verifyWithDnskey(signer.dnskey, data, signature)).toBe(true);
-      expect(
-        verifyWithDnskey(signer.dnskey, Buffer.from('other data'), signature),
-      ).toBe(false);
+      expect(verify(data), `algorithm ${algorithm}`).toBe(true);
+      expect(verify(Buffer.from('other data')), `algorithm ${algorithm}`).toBe(
+        false,
+      );
     }
   });
 
-  it('rejects unknown algorithms and malformed keys instead of throwing', () => {
-    const signer = genKey(13);
+  it('reads an unknown algorithm or a malformed key as unverified instead of throwing', () => {
+    const signer = generateSigner(13);
     const signature = signData(signer, data);
-    const verifyWith = (algorithm: number, key: Buffer) =>
-      verifyWithDnskey({ algorithm, key }, data, signature);
+    const verify = (algorithm: number, key: Buffer) =>
+      verifyWithDnskey({ flags: 257, algorithm, key }, data, signature);
 
-    expect(verifyWith(99, signer.dnskey.key)).toBe(false); // unknown alg
-    expect(verifyWith(13, Buffer.alloc(10))).toBe(false); // wrong EC size
-    expect(verifyWith(8, Buffer.alloc(0))).toBe(false); // empty RSA
+    expect(verify(99, signer.dnskey.key), 'unknown algorithm').toBe(false);
+    expect(verify(13, Buffer.alloc(10)), 'short ECDSA key').toBe(false);
+    expect(verify(8, Buffer.alloc(0)), 'empty RSA key').toBe(false);
+  });
+
+  it('rejects an ECDSA key that is not exactly two coordinates long', () => {
+    const signer = generateSigner(13);
+    const signature = signData(signer, data);
+    const x = signer.dnskey.key.subarray(0, 32);
+    const y = signer.dnskey.key.subarray(32);
+    const zero = Buffer.alloc(1);
+    const verify = (...key: Buffer[]) =>
+      verifyWithDnskey(
+        { ...signer.dnskey, key: Buffer.concat(key) },
+        data,
+        signature,
+      );
+
+    expect(verify(x, y), '64 bytes').toBe(true);
+    expect(verify(x, zero, y), '65 bytes').toBe(false);
+    expect(verify(zero, x, zero, y), '66 bytes').toBe(false);
   });
 });

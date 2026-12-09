@@ -3,7 +3,199 @@ import { describe, expect, it } from 'vitest';
 import { RdapRecord } from './rdap-record';
 
 describe('RdapRecord', () => {
-  it('reads a gTLD answer, without the database date', () => {
+  it('reads the registrar and the registration date of a gTLD answer', () => {
+    // Trimmed from https://rdap.verisign.com/com/v1/domain/google.com.
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: [
+            'vcard',
+            [
+              ['version', {}, 'text', '4.0'],
+              ['fn', {}, 'text', 'MarkMonitor Inc.'],
+            ],
+          ],
+        },
+      ],
+      events: [
+        { eventAction: 'expiration', eventDate: '2028-09-14T04:00:00Z' },
+        { eventAction: 'registration', eventDate: '1997-09-15T04:00:00Z' },
+      ],
+    });
+
+    expect(record.registrar).toBe('MarkMonitor Inc.');
+    expect(record.registeredAt).toBe('1997-09-15T04:00:00Z');
+  });
+
+  it('names a registrar that .ch and .li list by its organization only', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: ['vcard', [['org', {}, 'text', 'MarkMonitor']]],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('MarkMonitor');
+  });
+
+  it('names a registrar by the first component of a structured organization', () => {
+    // RFC 6350 §6.6.4: the name, then organizational units.
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ''],
+              ['org', {}, 'text', ['Example Registrar', 'Registry Department']],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('Example Registrar');
+  });
+
+  it('reads FN as plain text, so a malformed array FN gives way to ORG', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ['Wrong name']],
+              ['org', {}, 'text', 'Example Registrar'],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('Example Registrar');
+  });
+
+  it('has no registration date for a non-string eventDate, which Node would read as 2000', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      events: [{ eventAction: 'registration', eventDate: 0 }],
+    });
+
+    expect(record.registeredAt).toBe('');
+  });
+
+  it.each([
+    ['a jCard without its property list', ['vcard', null]],
+    ['an empty jCard', []],
+    ['a jCard of only its tag', ['vcard']],
+    ['a null property', ['vcard', [null]]],
+    ['a property cut short', ['vcard', [['fn']]]],
+    [
+      'an fn nested 20,000 arrays deep',
+      [
+        'vcard',
+        [
+          [
+            'fn',
+            {},
+            'text',
+            JSON.parse('['.repeat(20_000) + ']'.repeat(20_000)),
+          ],
+        ],
+      ],
+    ],
+  ])('reads no registrar, without throwing, from %s', (_, vcardArray) => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [{ roles: ['registrar'], vcardArray }],
+    });
+
+    expect(record.registrar).toBe('');
+  });
+
+  it.each([
+    ['events that are not a list', { events: {} }],
+    ['a null event', { events: [null] }],
+    ['a null entity', { entities: [null] }],
+    ['a null secureDNS', { secureDNS: null }],
+  ])('reads empty, without throwing, from %s', (_, members) => {
+    const record = new RdapRecord({ objectClassName: 'domain', ...members });
+
+    expect([record.registeredAt, record.registrar, record.delegation]).toEqual([
+      '',
+      '',
+      null,
+    ]);
+  });
+
+  it('keeps the registrar when another entity is malformed', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        { roles: ['registrant'], vcardArray: ['vcard', null] },
+        {
+          roles: ['registrar'],
+          vcardArray: ['vcard', [['fn', {}, 'text', 'MarkMonitor Inc.']]],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('MarkMonitor Inc.');
+  });
+
+  it('does not take another contact for the registrar', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant'],
+          vcardArray: ['vcard', [['fn', {}, 'text', 'Jane Doe']]],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('');
+  });
+
+  it.each([
+    [true, 'signedDelegation'],
+    [false, 'unsigned'],
+  ])(
+    'words a delegation with delegationSigned %s like gTLD WHOIS: %s',
+    (delegationSigned, delegation) => {
+      const record = new RdapRecord({
+        objectClassName: 'domain',
+        secureDNS: { delegationSigned },
+      });
+
+      expect(record.delegation).toBe(delegation);
+    },
+  );
+
+  it('reads as empty what DENIC leaves out: registrar, date and DNSSEC', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      events: [
+        { eventAction: 'last changed', eventDate: '2018-03-12T21:44:25+01:00' },
+      ],
+      entities: [],
+    });
+
+    expect(record.registrar).toBe('');
+    expect(record.registeredAt).toBe('');
+    expect(record.delegation).toBeNull();
+  });
+
+  it('reads what the WHOIS page lists of a gTLD answer, without the database date', () => {
     // Trimmed from https://rdap.verisign.com/net/v1/domain/cloudflare.net.
     const record = new RdapRecord({
       objectClassName: 'domain',
@@ -45,6 +237,7 @@ describe('RdapRecord', () => {
         },
         { eventAction: 'registration', eventDate: '2009-02-17T22:08:05Z' },
         { eventAction: 'last changed', eventDate: '2024-01-11T14:08:06Z' },
+        { eventAction: 'transfer', eventDate: '2019-05-02T10:00:00Z' },
       ],
       secureDNS: {
         delegationSigned: true,
@@ -64,9 +257,8 @@ describe('RdapRecord', () => {
       { label: 'Registered', date: '2009-02-17T22:08:05Z' },
       { label: 'Expires', date: '2033-02-17T22:08:05Z' },
       { label: 'Last changed', date: '2024-01-11T14:08:06Z' },
+      { label: 'Transfer', date: '2019-05-02T10:00:00Z' },
     ]);
-    expect(record.registeredAt).toBe('2009-02-17T22:08:05Z');
-    expect(record.registrar).toBe('Cloudflare, Inc.');
     expect(record.contacts).toEqual([
       {
         role: 'Registrar',
@@ -101,17 +293,15 @@ describe('RdapRecord', () => {
       'ns1.cloudflare.net',
       'ns2.cloudflare.net',
     ]);
-    expect(record.delegation).toBe('signedDelegation');
     expect(record.dsRecords).toEqual([
       { keyTag: 2371, algorithm: 13, digestType: 2, digest: '90F710A1' },
     ]);
   });
 
-  it('names a registrar by its organization and joins its address', () => {
+  it('joins the address of a contact named by its organization', () => {
     // Trimmed from https://rdap.nic.ch/domain/google.ch.
     const record = new RdapRecord({
       objectClassName: 'domain',
-      ldhName: 'google.ch',
       entities: [
         {
           roles: ['registrar'],
@@ -132,7 +322,6 @@ describe('RdapRecord', () => {
       ],
     });
 
-    expect(record.registrar).toBe('MarkMonitor');
     expect(record.contacts).toEqual([
       {
         role: 'Registrar',
@@ -146,50 +335,55 @@ describe('RdapRecord', () => {
     ]);
   });
 
-  it('lists a contact with several roles once and leaves out redacted ones', () => {
-    expect(
-      new RdapRecord({
-        objectClassName: 'domain',
-        entities: [
-          {
-            roles: ['registrant', 'technical'],
-            vcardArray: [
-              'vcard',
+  it('lists a contact with several roles once and leaves out a redacted one', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant', 'technical'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', 'Jane Doe'],
+              ['org', { type: 'work' }, 'text', ['Example, Inc.', 'Legal']],
+              // The country is only given as a parameter, the street in parts.
               [
-                ['fn', {}, 'text', 'Jane Doe'],
-                ['org', { type: 'work' }, 'text', 'Example, Inc.'],
-                // The country is only given as a parameter.
-                ['adr', { cc: 'US' }, 'text', ['', '', '', '', 'CA', '', '']],
+                'adr',
+                { cc: 'US' },
+                'text',
+                ['', '', ['1 Main St', 'Suite 2'], '', 'CA', '', ''],
               ],
             ],
-          },
-          {
-            roles: ['administrative'],
-            vcardArray: [
-              'vcard',
-              [
-                ['fn', {}, 'text', ''],
-                ['org', {}, 'text', null],
-                ['adr', {}, 'text', ['', '', '', '', '', '', '']],
-              ],
+          ],
+        },
+        {
+          roles: ['administrative'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ''],
+              ['org', {}, 'text', null],
+              ['adr', {}, 'text', ['', '', '', '', '', '', '']],
             ],
-          },
-        ],
-      }).contacts,
-    ).toEqual([
+          ],
+        },
+      ],
+    });
+
+    expect(record.contacts).toEqual([
       {
         role: 'Registrant, technical',
         name: 'Jane Doe',
         organization: 'Example, Inc.',
         ianaId: '',
-        address: 'CA, US',
+        address: '1 Main St, Suite 2, CA, US',
         phone: '',
         email: '',
       },
     ]);
   });
 
-  it('is empty for what an answer that only names the domain leaves out', () => {
+  it('lists nothing on the WHOIS page beyond the name for an answer that only names the domain', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',
       ldhName: 'example.de',
@@ -198,22 +392,60 @@ describe('RdapRecord', () => {
     expect(record.name).toBe('example.de');
     expect(record.registryId).toBe('');
     expect(record.events).toEqual([]);
-    expect(record.registeredAt).toBe('');
-    expect(record.registrar).toBe('');
     expect(record.contacts).toEqual([]);
     expect(record.statuses).toEqual([]);
     expect(record.nameservers).toEqual([]);
-    expect(record.delegation).toBeNull();
     expect(record.dsRecords).toEqual([]);
   });
 
-  it('says a delegation is unsigned', () => {
-    expect(
-      new RdapRecord({
-        objectClassName: 'domain',
-        secureDNS: { delegationSigned: false },
-      }).delegation,
-    ).toBe('unsigned');
+  it.each([
+    ['a status that is not a list', { status: 'active' }],
+    ['a null status', { status: [null] }],
+    ['a null nameserver', { nameservers: [null] }],
+    ['an event without a date', { events: [{ eventAction: 'expiration' }] }],
+    ['an event with a numeric date', { events: [{ eventDate: 0 }] }],
+    ['an entity without details', { entities: [{ roles: 'registrar' }] }],
+    ['a DS record without numbers', { secureDNS: { dsData: [{}, null] } }],
+    [
+      'an entity nested 20,000 entities deep',
+      {
+        entities: [
+          JSON.parse(
+            '{"entities":['.repeat(20_000) + '{}' + ']}'.repeat(20_000),
+          ),
+        ],
+      },
+    ],
+    [
+      'an address nested 20,000 arrays deep',
+      {
+        entities: [
+          {
+            vcardArray: [
+              'vcard',
+              [
+                [
+                  'adr',
+                  {},
+                  'text',
+                  JSON.parse('['.repeat(20_000) + ']'.repeat(20_000)),
+                ],
+              ],
+            ],
+          },
+        ],
+      },
+    ],
+  ])('lists nothing, without throwing, from %s', (_, members) => {
+    const record = new RdapRecord({ objectClassName: 'domain', ...members });
+
+    expect([
+      record.events,
+      record.contacts,
+      record.statuses,
+      record.nameservers,
+      record.dsRecords,
+    ]).toEqual([[], [], [], [], []]);
   });
 
   it.each([
@@ -228,14 +460,22 @@ describe('RdapRecord', () => {
     ['client sneeze prohibited', null],
     ['constructor', null],
   ])('explains the status %s as %s', (name, description) => {
-    expect(
-      new RdapRecord({ objectClassName: 'domain', status: [name] }).statuses,
-    ).toEqual([{ name, description }]);
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      status: [name],
+    });
+
+    expect(record.statuses).toEqual([{ name, description }]);
   });
 
   it('keeps the answer as indented JSON', () => {
-    expect(
-      new RdapRecord({ objectClassName: 'domain', ldhName: 'EXAMPLE.COM' }).raw,
-    ).toBe('{\n  "objectClassName": "domain",\n  "ldhName": "EXAMPLE.COM"\n}');
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      ldhName: 'EXAMPLE.COM',
+    });
+
+    expect(record.raw).toBe(
+      '{\n  "objectClassName": "domain",\n  "ldhName": "EXAMPLE.COM"\n}',
+    );
   });
 });

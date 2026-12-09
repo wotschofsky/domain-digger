@@ -10,9 +10,10 @@ const UNITS: [unit: Intl.RelativeTimeFormatUnit, days: number][] = [
 const formatter = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 // "29 years ago", "in 6 months", "yesterday", "today".
-export const relativeTime = (date: Date, now: Date): string => {
+export const formatRelativeTime = (date: Date, now: Date): string => {
   const days = (date.getTime() - now.getTime()) / DAY;
   const [unit, size] =
     UNITS.find(([, size]) => Math.abs(days) >= size) ?? UNITS[2];
+
   return formatter.format(Math.trunc(days / size), unit);
 };

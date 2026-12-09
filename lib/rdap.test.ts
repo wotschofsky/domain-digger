@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { lookupRdap, RdapRateLimitError } from './rdap';
+import { lookupRdap } from './rdap';
+import { RdapRecord } from './rdap-record';
 
 const fetchMock = vi.fn();
 
@@ -37,8 +38,8 @@ describe('lookupRdap', () => {
     );
     expect(await lookupRdap('example.com')).toEqual({
       status: 'found',
-      server: 'https://rdap.verisign.com/com/v1/',
-      domain: { objectClassName: 'domain', ldhName: 'EXAMPLE.COM' },
+      server: 'rdap.verisign.com',
+      record: expect.any(RdapRecord),
     });
     expect(fetchMock).toHaveBeenLastCalledWith(
       'https://rdap.verisign.com/com/v1/domain/example.com',
@@ -55,10 +56,7 @@ describe('lookupRdap', () => {
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       domainObject,
     );
-    expect(await lookupRdap('example.de')).toMatchObject({
-      status: 'found',
-      server: 'https://rdap.denic.de/',
-    });
+    expect(await lookupRdap('example.de')).toMatchObject({ status: 'found' });
     expect(fetchMock).toHaveBeenLastCalledWith(
       'https://rdap.denic.de/domain/example.de',
       expect.anything(),
@@ -67,10 +65,11 @@ describe('lookupRdap', () => {
 
   it('prefers the bootstrap entry over an unlisted server', async () => {
     serve(services([['de'], ['https://rdap.example/']]), domainObject);
-    expect(await lookupRdap('example.de')).toMatchObject({
-      status: 'found',
-      server: 'https://rdap.example/',
-    });
+    await lookupRdap('example.de');
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      'https://rdap.example/domain/example.de',
+      expect.anything(),
+    );
   });
 
   it('is unsupported for a TLD with no known server', async () => {
@@ -85,15 +84,18 @@ describe('lookupRdap', () => {
     );
   });
 
+  it('is unsupported for a TLD the bootstrap file lists without a URL', async () => {
+    serve(services([['gr'], ['']]), domainObject);
+    expect(await lookupRdap('example.gr')).toEqual({ status: 'unsupported' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('reads a 404 with an empty body as not found', async () => {
     serve(
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       () => new Response(null, { status: 404 }),
     );
-    expect(await lookupRdap('example.com')).toEqual({
-      status: 'not-found',
-      server: 'https://rdap.verisign.com/com/v1/',
-    });
+    expect(await lookupRdap('example.com')).toEqual({ status: 'not-found' });
   });
 
   it.each<[string, Answer]>([
@@ -109,29 +111,17 @@ describe('lookupRdap', () => {
       () => Response.json({ errorCode: 404, title: 'Not Found' }),
     ],
     ['a body that is not JSON', () => new Response('<html></html>')],
-  ])('rejects on %s', async (_, rdap) => {
+  ])('fails without rejecting on %s', async (_, rdap) => {
     serve(services([['com'], ['https://rdap.verisign.com/com/v1/']]), rdap);
-    await expect(lookupRdap('example.com')).rejects.toBeInstanceOf(Error);
+    expect(await lookupRdap('example.com')).toEqual({ status: 'failed' });
   });
 
-  it('rejects on a rate limit in a way callers can tell apart', async () => {
+  it('tells a rate limit apart from a failure', async () => {
     serve(
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       () => new Response(null, { status: 429 }),
     );
-    await expect(lookupRdap('example.com')).rejects.toBeInstanceOf(
-      RdapRateLimitError,
-    );
-  });
-
-  it('rejects on a server error as an ordinary failure', async () => {
-    serve(
-      services([['com'], ['https://rdap.verisign.com/com/v1/']]),
-      () => new Response(null, { status: 500 }),
-    );
-    await expect(lookupRdap('example.com')).rejects.not.toBeInstanceOf(
-      RdapRateLimitError,
-    );
+    expect(await lookupRdap('example.com')).toEqual({ status: 'rate-limited' });
   });
 
   it.each<[string, Answer]>([
@@ -144,16 +134,12 @@ describe('lookupRdap', () => {
     ['answers with an error', () => new Response(null, { status: 503 })],
     ['is not JSON', () => new Response('<html></html>')],
   ])(
-    'knows only the unlisted servers when the bootstrap file %s',
+    'asks only the unlisted servers, and fails for other TLDs, when the bootstrap file %s',
     async (_, bootstrap) => {
       serve(bootstrap, domainObject);
-      expect(await lookupRdap('example.de')).toMatchObject({
-        status: 'found',
-        server: 'https://rdap.denic.de/',
-      });
-      expect(await lookupRdap('example.com')).toEqual({
-        status: 'unsupported',
-      });
+      expect(await lookupRdap('example.de')).toMatchObject({ status: 'found' });
+      // Not "unsupported": a later try can read the file and find a server.
+      expect(await lookupRdap('example.com')).toEqual({ status: 'failed' });
     },
   );
 });

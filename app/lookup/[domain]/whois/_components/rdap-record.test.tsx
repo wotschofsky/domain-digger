@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const rows = (markup: string) => {
+const readRows = (markup: string) => {
   const container = document.createElement('div');
   container.innerHTML = markup;
   return [...container.querySelectorAll('dl > div')].map((row) => [
@@ -72,7 +72,7 @@ describe('RdapRecordView', () => {
         }
       />,
     );
-    expect(rows(markup)).toEqual([
+    expect(readRows(markup)).toEqual([
       ['Domain', 'cloudflare.netRegistry ID 1542998918_DOMAIN_NET-VRSN'],
       ['Registered', '2009-02-1717 years ago'],
       ['Expires', 'unknown'],
@@ -100,6 +100,6 @@ describe('RdapRecordView', () => {
         }
       />,
     );
-    expect(rows(markup)).toEqual([['Domain', 'example.de']]);
+    expect(readRows(markup)).toEqual([['Domain', 'example.de']]);
   });
 });

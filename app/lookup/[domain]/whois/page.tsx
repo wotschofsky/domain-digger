@@ -4,9 +4,9 @@ import { notFound } from 'next/navigation';
 import { type FC, Fragment } from 'react';
 
 import { getPageMetadata } from '@/lib/page-metadata';
+import { lookupRegistrationData } from '@/lib/registration';
 import { recordLookupAfter } from '@/lib/search';
 import { getBaseDomain } from '@/lib/utils';
-import { lookupWhois } from '@/lib/whois';
 
 import { RdapRecordView } from './_components/rdap-record';
 
@@ -44,7 +44,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   const forceOriginal = force !== undefined;
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
-  const result = await lookupWhois(lookupTarget);
+  const result = await lookupRegistrationData(lookupTarget);
 
   await recordLookupAfter(domain, 'whois', result !== null);
 
