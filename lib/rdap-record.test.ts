@@ -43,6 +43,115 @@ describe('RdapRecord', () => {
     expect(record.registrar).toBe('MarkMonitor');
   });
 
+  it('names a registrar by the first component of a structured organization', () => {
+    // RFC 6350 §6.6.4: the name, then organizational units.
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ''],
+              ['org', {}, 'text', ['Example Registrar', 'Registry Department']],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('Example Registrar');
+  });
+
+  it('reads FN as plain text, so a malformed array FN gives way to ORG', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrar'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ['Wrong name']],
+              ['org', {}, 'text', 'Example Registrar'],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('Example Registrar');
+  });
+
+  it('has no registration date for a non-string eventDate, which Node would read as 2000', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      events: [{ eventAction: 'registration', eventDate: 0 }],
+    });
+
+    expect(record.registeredAt).toBe('');
+  });
+
+  it.each([
+    ['a jCard without its property list', ['vcard', null]],
+    ['an empty jCard', []],
+    ['a jCard of only its tag', ['vcard']],
+    ['a null property', ['vcard', [null]]],
+    ['a property cut short', ['vcard', [['fn']]]],
+    [
+      'an fn nested 20,000 arrays deep',
+      [
+        'vcard',
+        [
+          [
+            'fn',
+            {},
+            'text',
+            JSON.parse('['.repeat(20_000) + ']'.repeat(20_000)),
+          ],
+        ],
+      ],
+    ],
+  ])('reads no registrar, without throwing, from %s', (_, vcardArray) => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [{ roles: ['registrar'], vcardArray }],
+    });
+
+    expect(record.registrar).toBe('');
+  });
+
+  it.each([
+    ['events that are not a list', { events: {} }],
+    ['a null event', { events: [null] }],
+    ['a null entity', { entities: [null] }],
+    ['a null secureDNS', { secureDNS: null }],
+  ])('reads empty, without throwing, from %s', (_, members) => {
+    const record = new RdapRecord({ objectClassName: 'domain', ...members });
+
+    expect([record.registeredAt, record.registrar, record.delegation]).toEqual([
+      '',
+      '',
+      null,
+    ]);
+  });
+
+  it('keeps the registrar when another entity is malformed', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        { roles: ['registrant'], vcardArray: ['vcard', null] },
+        {
+          roles: ['registrar'],
+          vcardArray: ['vcard', [['fn', {}, 'text', 'MarkMonitor Inc.']]],
+        },
+      ],
+    });
+
+    expect(record.registrar).toBe('MarkMonitor Inc.');
+  });
+
   it('does not take another contact for the registrar', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',

@@ -53,6 +53,23 @@ describe('lookupRegistration', () => {
     });
   });
 
+  it('is registered with null fields, not a failed request, for a malformed RDAP answer', async () => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({
+        objectClassName: 'domain',
+        events: [null],
+        entities: [{ roles: ['registrar'], vcardArray: ['vcard', null] }],
+      }),
+    });
+    expect(await lookupRegistration('example.com')).toEqual({
+      status: 'registered',
+      registrar: null,
+      createdAt: null,
+      dnssec: null,
+    });
+  });
+
   it('is unregistered for a name RDAP does not know, without asking WHOIS', async () => {
     lookupRdap.mockResolvedValue({ status: 'not-found' });
     expect(await lookupRegistration('example.com')).toEqual({

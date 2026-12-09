@@ -83,6 +83,12 @@ describe('lookupRdap', () => {
     );
   });
 
+  it('is unsupported for a TLD the bootstrap file lists without a URL', async () => {
+    serve(services([['gr'], ['']]), domainObject);
+    expect(await lookupRdap('example.gr')).toEqual({ status: 'unsupported' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it('reads a 404 with an empty body as not found', async () => {
     serve(
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
@@ -127,13 +133,12 @@ describe('lookupRdap', () => {
     ['answers with an error', () => new Response(null, { status: 503 })],
     ['is not JSON', () => new Response('<html></html>')],
   ])(
-    'knows only the unlisted servers when the bootstrap file %s',
+    'asks only the unlisted servers, and fails for other TLDs, when the bootstrap file %s',
     async (_, bootstrap) => {
       serve(bootstrap, domainObject);
       expect(await lookupRdap('example.de')).toMatchObject({ status: 'found' });
-      expect(await lookupRdap('example.com')).toEqual({
-        status: 'unsupported',
-      });
+      // Not "unsupported": a later try can read the file and find a server.
+      expect(await lookupRdap('example.com')).toEqual({ status: 'failed' });
     },
   );
 });

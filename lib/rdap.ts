@@ -22,7 +22,7 @@ const TIMEOUT = 2500;
 // Missing from IANA's bootstrap file, whose entry wins once it lists the TLD.
 // Each answered 200 for a registered name and 404 for an impossible one on
 // 2026-12-08.
-const UNLISTED_SERVERS: Record<string, string> = {
+const UNLISTED_SERVERS: Partial<Record<string, string>> = {
   de: 'https://rdap.denic.de/',
   ch: 'https://rdap.nic.ch/',
   li: 'https://rdap.nic.li/',
@@ -50,25 +50,29 @@ const getListedServer = async (tld: string): Promise<string | undefined> => {
   return services.find(([tlds]) => tlds.includes(tld))?.[1][0];
 };
 
-const getRdapServer = async (tld: string): Promise<string | null> => {
-  const listed = await getListedServer(tld).catch((error: unknown) => {
-    // Every listed TLD silently moves to WHOIS, so nothing else shows it.
+// Undefined when the bootstrap file could not be read: whether the TLD has a
+// server is then unknown, and a later try can find one.
+const getRdapServer = async (
+  tld: string,
+): Promise<string | null | undefined> => {
+  try {
+    return (await getListedServer(tld)) || UNLISTED_SERVERS[tld] || null;
+  } catch (error) {
     log.warn({
       message: 'rdap_bootstrap_failed',
       error: serializeError(error),
     });
 
-    return undefined;
-  });
-
-  return listed ?? UNLISTED_SERVERS[tld] ?? null;
+    return UNLISTED_SERVERS[tld];
+  }
 };
 
 // Never rejects: a failed lookup is logged here, the only place that sees
 // its cause, and reported as a status.
 export const lookupRdap = async (domain: string): Promise<RdapResult> => {
   const server = await getRdapServer(domain.split('.').at(-1)!);
-  if (!server) return { status: 'unsupported' };
+  if (server === null) return { status: 'unsupported' };
+  if (server === undefined) return { status: 'failed' };
 
   const url = `${server}domain/${domain}`;
   let response: Response | undefined;

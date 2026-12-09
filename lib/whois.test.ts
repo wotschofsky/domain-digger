@@ -23,15 +23,21 @@ describe('lookupWhois', () => {
 });
 
 describe('getWhoisOutcome', () => {
-  it.each(['TLD for "example.gr" not supported', 'TLD "gr" not found'])(
-    'is unsupported when whoiser knows no server for the TLD: %s',
-    async (message) => {
-      whoisDomain.mockRejectedValue(new Error(message));
-      expect(await getWhoisOutcome('example.gr')).toEqual({
-        status: 'unsupported',
-      });
-    },
-  );
+  it('is unsupported when IANA lists no WHOIS server for the TLD', async () => {
+    whoisDomain.mockRejectedValue(
+      new Error('TLD for "example.gr" not supported'),
+    );
+    expect(await getWhoisOutcome('example.gr')).toEqual({
+      status: 'unsupported',
+    });
+  });
+
+  // whoiser throws this when IANA's reply lacks the TLD record, e.g. a socket
+  // that closed early, so a later try can succeed.
+  it('is unknown, not unsupported, when IANA gave no record for the TLD', async () => {
+    whoisDomain.mockRejectedValue(new Error('TLD "jp" not found'));
+    expect(await getWhoisOutcome('example.jp')).toEqual({ status: 'unknown' });
+  });
 
   it('is unknown, not unsupported, when a server exists but the lookup failed', async () => {
     whoisDomain.mockRejectedValue(new Error('Timeout'));

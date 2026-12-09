@@ -89,10 +89,10 @@ export type WhoisOutcome =
   // The lookup failed, so registration is neither confirmed nor ruled out.
   | { status: 'unknown' };
 
-// whoiser reports a TLD without a WHOIS server only through its message.
+// whoiser reports a TLD without a WHOIS server only through its message. Its
+// 'TLD "x" not found' also covers an empty reply from IANA, so it is not one.
 const hasNoWhoisServer = (error: unknown) =>
-  error instanceof Error &&
-  /^TLD (for )?".+" not (supported|found)$/.test(error.message);
+  error instanceof Error && /^TLD for ".+" not supported$/.test(error.message);
 
 export const getWhoisOutcome = async (
   domain: string,
