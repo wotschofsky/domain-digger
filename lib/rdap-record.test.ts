@@ -181,6 +181,19 @@ describe('RdapRecord', () => {
     },
   );
 
+  it('reads listed DS records without the delegationSigned flag as a signed delegation', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      secureDNS: {
+        dsData: [
+          { keyTag: 2371, algorithm: 13, digestType: 2, digest: '90F7' },
+        ],
+      },
+    });
+
+    expect(record.delegation).toBe('signedDelegation');
+  });
+
   it('reads as empty what DENIC leaves out: registrar, date and DNSSEC', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',
@@ -491,6 +504,61 @@ describe('RdapRecord', () => {
 
     expect(record.contacts).toMatchObject([
       { role: 'Registrant', address: '123 Maple Ave, Vancouver BC 1239, CA' },
+    ]);
+  });
+
+  it('prefers the address label over components that hold only the country', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant'],
+          vcardArray: [
+            'vcard',
+            [
+              [
+                'adr',
+                { label: '123 Maple Ave\nVancouver BC 1239\nCanada' },
+                'text',
+                ['', '', '', '', '', '', 'Canada'],
+              ],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.contacts).toMatchObject([
+      {
+        role: 'Registrant',
+        address: '123 Maple Ave, Vancouver BC 1239, Canada',
+      },
+    ]);
+  });
+
+  it('reads the address components when the label is not text', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant'],
+          vcardArray: [
+            'vcard',
+            [
+              [
+                'adr',
+                { label: 123 },
+                'text',
+                ['', '', '1 Main St', 'Ottawa', 'ON', 'K1A 0B1', ''],
+              ],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.contacts).toMatchObject([
+      { role: 'Registrant', address: '1 Main St, Ottawa, ON, K1A 0B1' },
     ]);
   });
 

@@ -134,6 +134,7 @@ const readContact = (
   const organization = readOrganization(entity);
   const [, addressParameters, , address] = findProperty(entity, 'adr');
   const { label, cc } = isObject(addressParameters) ? addressParameters : {};
+  const labelLines = typeof label === 'string' ? label.split('\n') : [];
   const registrarId = listObjects(entity.publicIds).find(
     ({ type }) => type === 'IANA Registrar ID',
   );
@@ -143,12 +144,10 @@ const readContact = (
     name,
     organization: organization === name ? '' : organization,
     ianaId: toText(registrarId?.identifier),
-    // The address may come as one label with empty components, and the
-    // country only as a parameter (RFC 9083 appendix C, RFC 8605 §3.1).
-    address: joinText(
-      joinText(address) ? address : toText(label).split('\n'),
-      cc,
-    ),
+    // A label is the whole address, so it goes before components that may be
+    // empty or partial. The country can come only as a parameter
+    // (RFC 9083 appendix C, RFC 8605 §3.1).
+    address: joinText(joinText(labelLines) ? labelLines : address, cc),
     phone: toText(readProperty(entity, 'tel')).replace(/^tel:/, ''),
     email: toText(readProperty(entity, 'email')),
   };
@@ -267,10 +266,14 @@ export class RdapRecord {
 
   get delegation() {
     const signed = this.secureDns.delegationSigned;
-    if (typeof signed !== 'boolean') return null;
 
     // The wording gTLD WHOIS answers use.
-    return signed ? 'signedDelegation' : 'unsigned';
+    if (typeof signed === 'boolean') {
+      return signed ? 'signedDelegation' : 'unsigned';
+    }
+
+    // The flag is optional: listed DS records sign the delegation without it.
+    return this.dsRecords.length ? 'signedDelegation' : null;
   }
 
   get dsRecords() {

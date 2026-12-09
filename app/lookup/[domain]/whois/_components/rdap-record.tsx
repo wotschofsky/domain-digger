@@ -142,10 +142,9 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
           </Row>
         )}
 
-        {/* A DS record signs the delegation whether or not the flag is sent. */}
-        {(record.delegation || record.dsRecords.length > 0) && (
+        {record.delegation && (
           <Row label="DNSSEC">
-            {record.delegation === 'unsigned' ? 'Unsigned' : 'Signed'}
+            {record.delegation === 'signedDelegation' ? 'Signed' : 'Unsigned'}
             {record.dsRecords.map((ds) => (
               <Note key={`${ds.keyTag}-${ds.digest}`}>
                 DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
