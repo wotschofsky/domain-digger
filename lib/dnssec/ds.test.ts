@@ -62,25 +62,28 @@ describe('linkKeys', () => {
     expect(link.linkedKeys).toEqual([RFC_KEY]);
   });
 
-  it('lists linked keys in the order of the DS records that link them', () => {
+  it('lists linked keys in one order, whatever order either answer arrives in', () => {
     const other = { ...RFC_KEY, flags: 257 };
-    const link = linkKeys(
-      ZONE,
-      [buildDs(2, { key: other }), buildDs(2)],
-      [RFC_KEY, other],
-    );
+    const dsRecords = [buildDs(2), buildDs(2, { key: other })];
+    const keys = [RFC_KEY, other];
 
-    expect(link.linkedKeys).toEqual([other, RFC_KEY]);
+    expect(linkKeys(ZONE, dsRecords, keys).linkedKeys).toEqual([
+      RFC_KEY,
+      other,
+    ]);
+    expect(
+      linkKeys(ZONE, dsRecords.toReversed(), keys.toReversed()).linkedKeys,
+    ).toEqual([RFC_KEY, other]);
   });
 
-  it('hashes a repeated DNSKEY once per DS record, not once per copy', () => {
+  it('hashes a DNSKEY once, however many DS records point at it and copies the answer holds', () => {
     const dsRecords = Array.from({ length: 40 }, () => buildDs(2));
     const keys = Array.from({ length: 40 }, () => ({ ...RFC_KEY }));
     vi.mocked(encodeDnskey).mockClear();
 
     expect(linkKeys(ZONE, dsRecords, keys).linkedKeys).toEqual([RFC_KEY]);
-    // 40 to tell the copies apart and 40 to hash the one distinct key.
-    expect(vi.mocked(encodeDnskey).mock.calls.length).toBeLessThan(40 * 40);
+    // 40 to tell the copies apart and one for the digest.
+    expect(encodeDnskey).toHaveBeenCalledTimes(41);
   });
 
   it('inspects no key when the zone has no DS records', () => {

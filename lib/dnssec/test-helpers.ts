@@ -68,12 +68,18 @@ export const signData = ({ privateKey, dnskey }: Signer, data: Buffer) =>
     { key: privateKey, dsaEncoding: 'ieee-p1363' },
   );
 
-// `keys` is every DNSKEY at the apex. `labels` defaults to the owner's count.
+// `keys` is every DNSKEY at the apex. `labels` defaults to the owner's count
+// and `signersName` to the owner.
 export const signDnskeyRrset = (
   name: string,
   keys: DnskeyData[],
   signer: Signer,
-  options: { inception: number; expiration: number; labels?: number },
+  options: {
+    inception: number;
+    expiration: number;
+    labels?: number;
+    signersName?: string;
+  },
 ): RrsigData => {
   const rrsig = {
     typeCovered: 'DNSKEY',
@@ -83,7 +89,7 @@ export const signDnskeyRrset = (
     expiration: options.expiration,
     inception: options.inception,
     keyTag: getKeyTag(signer.dnskey),
-    signersName: name,
+    signersName: options.signersName ?? name,
   };
 
   const type = encodeUInt16(48);
@@ -96,7 +102,7 @@ export const signDnskeyRrset = (
     encodeUInt32(rrsig.expiration),
     encodeUInt32(rrsig.inception),
     encodeUInt16(rrsig.keyTag),
-    encodeName(name),
+    encodeName(rrsig.signersName),
   ];
 
   const records = keys

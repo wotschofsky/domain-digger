@@ -55,11 +55,13 @@ const buildSameTagKey = (key: Buffer, n: number): Buffer => {
 // checks it against the DS-linked ones.
 const checkKeySet = ({
   ownerName = 'example',
+  signerName = ownerName,
   keys,
   rrsigs,
   now = 1500,
 }: {
   ownerName?: string;
+  signerName?: string;
   keys: DnskeyData[];
   rrsigs: RrsigData[];
   now?: number;
@@ -69,7 +71,7 @@ const checkKeySet = ({
     rdatas: keys.map(encodeDnskey),
     rrsigs,
     ownerName,
-    signerName: ownerName,
+    signerName,
     trustedKeys: keys,
     now,
   }).outcome;
@@ -134,6 +136,7 @@ describe('checkRrsetSignatures', () => {
     expect(
       checkKeySet({
         ownerName: 'other.dev',
+        signerName: 'wsky.dev',
         keys: WSKY_DNSKEYS,
         rrsigs: [WSKY_DNSKEY_RRSIG],
         now: WSKY_NOW,
@@ -144,11 +147,12 @@ describe('checkRrsetSignatures', () => {
   it('rejects a signature that names another zone as its signer (RFC 4035 §5.3.1)', () => {
     const signer = generateSigner(13);
     const keys = [signer.dnskey];
-    const rrsig = signDnskeyRrset('example', keys, signer, WINDOW);
+    const rrsig = signDnskeyRrset('example', keys, signer, {
+      ...WINDOW,
+      signersName: 'other',
+    });
 
-    expect(
-      checkKeySet({ keys, rrsigs: [{ ...rrsig, signersName: 'other' }] }),
-    ).toBe('invalid');
+    expect(checkKeySet({ keys, rrsigs: [rrsig] })).toBe('invalid');
   });
 
   it('rejects a valid signature with a wrong label count', () => {

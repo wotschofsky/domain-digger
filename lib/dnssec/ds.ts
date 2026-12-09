@@ -23,21 +23,37 @@ export const computeDsDigest = (
     .digest();
 };
 
+// A zone key with what a DS record is compared against. Digests are kept per
+// digest type, so a key is hashed once however many DS records name its tag.
+type Candidate = {
+  key: DnskeyData;
+  tag: number;
+  digests: Map<number, Buffer | null>;
+};
+
 // Algorithm and key tag must agree before the digest counts: validators select
 // keys by them (RFC 4035 §5.2), so a DS with the right digest and a wrong tag
-// is no match. A DS may only point at a zone key (RFC 4034 §5.2).
-const matchesKey = (ds: DsData, key: DnskeyData, zoneName: string): boolean =>
-  isZoneKey(key) &&
-  ds.algorithm === key.algorithm &&
-  ds.keyTag === getKeyTag(key) &&
-  (computeDsDigest(zoneName, key, ds.digestType)?.equals(ds.digest) ?? false);
+// is no match.
+const matchesKey = (
+  zoneName: string,
+  ds: DsData,
+  { key, tag, digests }: Candidate,
+): boolean => {
+  if (ds.algorithm !== key.algorithm || ds.keyTag !== tag) return false;
+
+  if (!digests.has(ds.digestType)) {
+    digests.set(ds.digestType, computeDsDigest(zoneName, key, ds.digestType));
+  }
+
+  return digests.get(ds.digestType)?.equals(ds.digest) ?? false;
+};
 
 export type DsLink = {
   // unsigned: no DS this validator can use, so the zone cannot be
   // authenticated (RFC 4035 §5.2). mismatch: the deciding DS records match no
   // key.
   status: 'unsigned' | 'mismatch' | 'linked';
-  // The keys the deciding DS records vouch for, in DS order, each once.
+  // The keys the deciding DS records vouch for, in RDATA order, each once.
   linkedKeys: DnskeyData[];
   // Per DS record, in input order: whether it matches a key, deciding or not.
   matched: boolean[];
@@ -61,35 +77,36 @@ export const linkKeys = (
   );
 
   const hasStrong = usable.some((ds) => ds.digestType !== SHA1);
-  const deciding = new Set(
-    usable.filter((ds) => !hasStrong || ds.digestType !== SHA1),
-  );
+  const deciding = usable.filter((ds) => !hasStrong || ds.digestType !== SHA1);
 
-  // An answer may repeat a DNSKEY. Matching distinct keys only keeps the copies
-  // from multiplying the work and memory by the number of DS records.
-  const distinctKeys = [
-    ...new Map(
-      keys.map((key) => [encodeDnskey(key).toString('hex'), key]),
-    ).values(),
-  ];
+  // A DS may only point at a zone key (RFC 4034 §5.2). Each key once and in
+  // RDATA order, so neither the order of the answer nor its repeats change the
+  // outcome or the work.
+  const candidates = keys
+    .filter(isZoneKey)
+    .map((key) => ({ key, rdata: encodeDnskey(key) }))
+    .toSorted((a, b) => Buffer.compare(a.rdata, b.rdata))
+    .filter(
+      ({ rdata }, index, sorted) => !sorted[index - 1]?.rdata.equals(rdata),
+    )
+    .map(({ key }) => ({ key, tag: getKeyTag(key), digests: new Map() }));
 
-  const matches = dsRecords.map((ds) =>
-    distinctKeys.filter((key) => matchesKey(ds, key, zoneName)),
-  );
-
-  // A Set: several DS records can match one key.
-  const linkedKeys = new Set(
-    matches.filter((_, index) => deciding.has(dsRecords[index])).flat(),
-  );
+  const linkedKeys = candidates
+    .filter((candidate) =>
+      deciding.some((ds) => matchesKey(zoneName, ds, candidate)),
+    )
+    .map(({ key }) => key);
 
   return {
     status:
-      deciding.size === 0
+      deciding.length === 0
         ? 'unsigned'
-        : linkedKeys.size === 0
+        : linkedKeys.length === 0
           ? 'mismatch'
           : 'linked',
-    linkedKeys: [...linkedKeys],
-    matched: matches.map((matching) => matching.length > 0),
+    linkedKeys,
+    matched: dsRecords.map((ds) =>
+      candidates.some((candidate) => matchesKey(zoneName, ds, candidate)),
+    ),
   };
 };
