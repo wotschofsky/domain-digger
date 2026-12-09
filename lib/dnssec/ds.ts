@@ -2,87 +2,76 @@ import { createHash } from 'node:crypto';
 
 import type { DnskeyData, DsData } from 'dns-packet';
 
-import { digestHash, isSupportedSigningAlgorithm } from './algorithms';
-import { dnskeyKeyTag, dnskeyRdata, isZoneKey, wireName } from './wire';
+import { canVerifyAlgorithm, getDigestHash } from './algorithms';
+import { encodeDnskey, encodeName, getKeyTag, isZoneKey } from './wire';
 
-// DS digest linkage (RFC 4034 §5.1.4): which of a child zone's DNSKEYs do the
-// parent's DS records actually hash to, and which of those DS records count?
+const SHA1 = 1;
 
-/** DS digest of a DNSKEY: hash(ownerName || DNSKEY RDATA). Null if digest type unsupported. */
-export const dsDigest = (
+// RFC 4034 §5.1.4: hash(owner name | DNSKEY RDATA). Null for a digest type
+// that cannot be computed here.
+export const computeDsDigest = (
   zoneName: string,
-  key: Pick<DnskeyData, 'flags' | 'algorithm' | 'key'>,
+  key: DnskeyData,
   digestType: number,
 ): Buffer | null => {
-  const algo = digestHash(digestType);
-  if (!algo) return null;
-  return createHash(algo)
-    .update(Buffer.concat([wireName(zoneName), dnskeyRdata(key)]))
+  const hash = getDigestHash(digestType);
+  if (!hash) return null;
+
+  return createHash(hash)
+    .update(encodeName(zoneName))
+    .update(encodeDnskey(key))
     .digest();
 };
 
-/**
- * Whether a DS record authenticates a given DNSKEY of a zone. Following the
- * validator selection rule (RFC 4035 §5.2), the DS must agree with the DNSKEY on
- * algorithm and key tag before the digest is verified -- a real resolver picks
- * candidate keys by tag/algorithm and never reaches the digest for a DS whose
- * tag is wrong, so a malformed DS (right digest, wrong tag) is correctly treated
- * as a non-match here too.
- */
-const dsMatchesKey = (
-  ds: DsData,
-  key: DnskeyData,
-  zoneName: string,
-): boolean => {
-  // RFC 4034 §5.2: a DS may only point at a Zone Key (bit 7).
-  if (!isZoneKey(key)) return false;
-  if (ds.algorithm !== key.algorithm) return false;
-  if (ds.keyTag !== dnskeyKeyTag(key)) return false;
-  const digest = dsDigest(zoneName, key, ds.digestType);
-  return digest !== null && digest.equals(ds.digest);
-};
+// Algorithm and key tag must agree before the digest counts: validators select
+// keys by them (RFC 4035 §5.2), so a DS with the right digest and a wrong tag
+// is no match. A DS may only point at a zone key (RFC 4034 §5.2).
+const matchesKey = (ds: DsData, key: DnskeyData, zoneName: string): boolean =>
+  isZoneKey(key) &&
+  ds.algorithm === key.algorithm &&
+  ds.keyTag === getKeyTag(key) &&
+  (computeDsDigest(zoneName, key, ds.digestType)?.equals(ds.digest) ?? false);
 
 export type DsLink = {
   // unsigned: no DS this validator can use, so the zone cannot be
-  // authenticated (RFC 4035 §5.2). mismatch: the deciding DS records link no
-  // key. linked: linkedKeys are the keys the deciding DS records vouch for.
+  // authenticated (RFC 4035 §5.2). mismatch: the deciding DS records match no
+  // key.
   status: 'unsigned' | 'mismatch' | 'linked';
+  // The keys the deciding DS records vouch for, each once.
   linkedKeys: DnskeyData[];
-  // Per DS record, in input order: whether it hashes to one of the keys,
-  // deciding or not.
+  // Per DS record, in input order: whether it matches a key, deciding or not.
   matched: boolean[];
 };
 
-/**
- * Link a zone's DS set to its DNSKEYs. Only supported digests and signing
- * algorithms decide, and SHA-1 is ignored next to a stronger digest (RFC 4509
- * section 3), so a matching SHA-1 record cannot hide a broken stronger digest.
- */
+// Only DS records with a supported digest and signing algorithm decide, and
+// SHA-1 is ignored next to a stronger digest (RFC 4509 §3), so a matching
+// SHA-1 record cannot hide a broken stronger one.
 export const linkKeys = (
   zoneName: string,
   dsRecords: DsData[],
   keys: DnskeyData[],
 ): DsLink => {
-  const matchedKeys = dsRecords.map((ds) =>
-    keys.filter((key) => dsMatchesKey(ds, key, zoneName)),
+  const usable = dsRecords.filter(
+    (ds) => getDigestHash(ds.digestType) && canVerifyAlgorithm(ds.algorithm),
   );
-  const supported = dsRecords.flatMap((ds, i) =>
-    digestHash(ds.digestType) && isSupportedSigningAlgorithm(ds.algorithm)
-      ? [{ ds, keys: matchedKeys[i] }]
-      : [],
+
+  const hasStrong = usable.some((ds) => ds.digestType !== SHA1);
+  const deciding = usable.filter((ds) => !hasStrong || ds.digestType !== SHA1);
+
+  const linkedKeys = keys.filter((key) =>
+    deciding.some((ds) => matchesKey(ds, key, zoneName)),
   );
-  const hasStrong = supported.some(({ ds }) => ds.digestType !== 1);
-  const linkedKeys = supported
-    .filter(({ ds }) => !hasStrong || ds.digestType !== 1)
-    .flatMap((deciding) => deciding.keys);
+
   return {
     status:
-      supported.length === 0
+      deciding.length === 0
         ? 'unsigned'
         : linkedKeys.length === 0
           ? 'mismatch'
           : 'linked',
     linkedKeys,
-    matched: matchedKeys.map((matches) => matches.length > 0),
+    matched: dsRecords.map((ds) =>
+      keys.some((key) => matchesKey(ds, key, zoneName)),
+    ),
   };
 };

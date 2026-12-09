@@ -6,134 +6,113 @@ import {
 
 import type { DnskeyData, RrsigData } from 'dns-packet';
 
-import { dnskeyKeyTag, dnskeyRdata, wireName } from './wire';
+import { encodeDnskey, encodeName, getKeyTag } from './wire';
 
-// Signing-side test helpers: generated keypairs plus canonical RRSIG
-// construction (RFC 4034 §3.1.8.1 / §6), so tests can exercise the real verify
-// path for keys we hold the private half of. The RRSIG prefix and the RR
-// framing are encoded here independently of the verifier, so a bug in those
-// cannot pass on both sides. Name encoding, DNSKEY RDATA and the
-// key tag are shared with wire.ts; the captured real-world records in
-// test-vectors.ts are what prove those against independent signers.
+// The signing side for keys we hold the private half of. The RRSIG prefix and
+// RR framing are encoded independently of wire.ts, so a bug there cannot pass
+// on both sides. Names, DNSKEY RDATA and key tags are shared; test-vectors.ts
+// proves those against real-world signers.
 
-const u16 = (n: number): Buffer => {
-  const b = Buffer.alloc(2);
-  b.writeUInt16BE(n);
-  return b;
-};
-const u32 = (n: number): Buffer => {
-  const b = Buffer.alloc(4);
-  b.writeUInt32BE(n >>> 0);
-  return b;
+export type Signer = { privateKey: KeyObject; dnskey: DnskeyData };
+
+const encodeUInt16 = (value: number): Buffer => {
+  const buffer = Buffer.alloc(2);
+  buffer.writeUInt16BE(value);
+
+  return buffer;
 };
 
-// A live keypair whose DNSKEY we can sign with.
-export const genKey = (
-  algorithm: number,
-): { priv: KeyObject; dnskey: DnskeyData } => {
+const encodeUInt32 = (value: number): Buffer => {
+  const buffer = Buffer.alloc(4);
+  buffer.writeUInt32BE(value);
+
+  return buffer;
+};
+
+const exportJwk = (key: KeyObject, fields: string[]): Buffer[] => {
+  const jwk = key.export({ format: 'jwk' }) as Record<string, string>;
+
+  return fields.map((field) => Buffer.from(jwk[field], 'base64url'));
+};
+
+// A KSK for RSASHA256 (8), ECDSAP256SHA256 (13) or ED25519 (15).
+export const generateSigner = (algorithm: 8 | 13 | 15): Signer => {
+  const toSigner = (privateKey: KeyObject, key: Buffer[]): Signer => ({
+    privateKey,
+    dnskey: { flags: 257, algorithm, key: Buffer.concat(key) },
+  });
+
   if (algorithm === 8) {
-    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-    });
-    const jwk = publicKey.export({ format: 'jwk' }) as { n: string; e: string };
-    const n = Buffer.from(jwk.n, 'base64url');
-    const e = Buffer.from(jwk.e, 'base64url');
-    return {
-      priv: privateKey,
-      dnskey: {
-        flags: 257,
-        algorithm,
-        key: Buffer.concat([Buffer.from([e.length]), e, n]),
-      },
-    };
+    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const [e, n] = exportJwk(pair.publicKey, ['e', 'n']);
+
+    return toSigner(pair.privateKey, [Buffer.from([e.length]), e, n]);
   }
+
   if (algorithm === 13) {
-    const { privateKey, publicKey } = generateKeyPairSync('ec', {
-      namedCurve: 'P-256',
-    });
-    const jwk = publicKey.export({ format: 'jwk' }) as { x: string; y: string };
-    return {
-      priv: privateKey,
-      dnskey: {
-        flags: 257,
-        algorithm,
-        key: Buffer.concat([
-          Buffer.from(jwk.x, 'base64url'),
-          Buffer.from(jwk.y, 'base64url'),
-        ]),
-      },
-    };
+    const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+    return toSigner(pair.privateKey, exportJwk(pair.publicKey, ['x', 'y']));
   }
-  // 15 Ed25519
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-  const jwk = publicKey.export({ format: 'jwk' }) as { x: string };
-  return {
-    priv: privateKey,
-    dnskey: { flags: 257, algorithm, key: Buffer.from(jwk.x, 'base64url') },
-  };
+
+  const pair = generateKeyPairSync('ed25519');
+
+  return toSigner(pair.privateKey, exportJwk(pair.publicKey, ['x']));
 };
 
-type Signer = { priv: KeyObject; dnskey: DnskeyData };
+export const signData = ({ privateKey, dnskey }: Signer, data: Buffer) =>
+  cryptoSign(
+    dnskey.algorithm === 15 ? null : 'sha256',
+    data,
+    // DNSSEC ECDSA signatures are raw r||s; other key types ignore the encoding.
+    { key: privateKey, dsaEncoding: 'ieee-p1363' },
+  );
 
-export const signData = (signer: Signer, data: Buffer): Buffer =>
-  signer.dnskey.algorithm === 15
-    ? cryptoSign(null, data, signer.priv)
-    : signer.dnskey.algorithm === 13
-      ? cryptoSign('sha256', data, {
-          key: signer.priv,
-          dsaEncoding: 'ieee-p1363',
-        })
-      : cryptoSign('sha256', data, signer.priv);
-
-// Sign a zone's DNSKEY RRset with `signer`. `rrset` is every DNSKEY at the apex.
+// `keys` is every DNSKEY at the apex. `labels` defaults to the owner's count.
 export const signDnskeyRrset = (
   name: string,
-  rrset: DnskeyData[],
+  keys: DnskeyData[],
   signer: Signer,
-  opts: {
-    inception: number;
-    expiration: number;
-    // Defaults to the owner's label count.
-    labels?: number;
-  },
+  options: { inception: number; expiration: number; labels?: number },
 ): RrsigData => {
-  const type = 48; // DNSKEY
-  const ttl = 3600;
-  const { algorithm } = signer.dnskey;
-  const keyTag = dnskeyKeyTag(signer.dnskey);
-  const labels = opts.labels ?? name.split('.').filter(Boolean).length;
-  const prefix = Buffer.concat([
-    u16(type),
-    Buffer.from([algorithm, labels]),
-    u32(ttl),
-    u32(opts.expiration),
-    u32(opts.inception),
-    u16(keyTag),
-    wireName(name),
-  ]);
-  const owner = wireName(name);
-  const records = rrset
-    .map((key) => dnskeyRdata(key))
-    .sort(Buffer.compare)
-    .map((rdata) =>
-      Buffer.concat([
-        owner,
-        u16(type),
-        u16(1), // class IN
-        u32(ttl),
-        u16(rdata.length),
-        rdata,
-      ]),
-    );
-  return {
+  const rrsig = {
     typeCovered: 'DNSKEY',
-    algorithm,
-    labels,
-    originalTTL: ttl,
-    expiration: opts.expiration,
-    inception: opts.inception,
-    keyTag,
+    algorithm: signer.dnskey.algorithm,
+    labels: options.labels ?? name.split('.').filter(Boolean).length,
+    originalTTL: 3600,
+    expiration: options.expiration,
+    inception: options.inception,
+    keyTag: getKeyTag(signer.dnskey),
     signersName: name,
-    signature: signData(signer, Buffer.concat([prefix, ...records])),
+  };
+
+  const type = encodeUInt16(48);
+  const ttl = encodeUInt32(rrsig.originalTTL);
+
+  const prefix = [
+    type,
+    Buffer.from([rrsig.algorithm, rrsig.labels]),
+    ttl,
+    encodeUInt32(rrsig.expiration),
+    encodeUInt32(rrsig.inception),
+    encodeUInt16(rrsig.keyTag),
+    encodeName(name),
+  ];
+
+  const records = keys
+    .map(encodeDnskey)
+    .toSorted(Buffer.compare)
+    .flatMap((rdata) => [
+      encodeName(name),
+      type,
+      encodeUInt16(1),
+      ttl,
+      encodeUInt16(rdata.length),
+      rdata,
+    ]);
+
+  return {
+    ...rrsig,
+    signature: signData(signer, Buffer.concat([...prefix, ...records])),
   };
 };

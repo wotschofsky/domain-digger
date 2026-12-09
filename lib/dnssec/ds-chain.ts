@@ -3,10 +3,9 @@ import type { Answer, DnskeyData, DsData, RrsigData } from 'dns-packet';
 import { canonicalDnsName, type RecordType } from '@/lib/resolvers/base';
 import { UserFacingError } from '@/lib/user-facing-error';
 
-import { algorithmName, isWeakDigest } from './algorithms';
 import { linkKeys } from './ds';
-import { checkRrsetSignatures, type RrsetSignatureOutcome } from './rrsig';
-import { dnskeyKeyTag, dnskeyRdata, isSepKey } from './wire';
+import { checkRrsetSignatures, type RrsetSignatureCheck } from './rrsig';
+import { encodeDnskey } from './wire';
 
 export type DsChainVerdict =
   | 'intact'
@@ -19,53 +18,38 @@ export type DsChainVerdict =
 
 export type DsChainZone = {
   name: string;
-  keys: Array<{
-    keyTag: number;
-    algorithm: number;
-    algorithmName: string;
-    isSep: boolean;
-  }>;
-  dsRecords: Array<{
-    keyTag: number;
-    digestType: number;
-    digestHex: string;
-    matched: boolean;
-    weakDigest: boolean;
-  }>;
-  // What the RRSIGs over the zone's DNSKEY RRset establish, checked against
-  // the DS-linked keys. Only set while the chain above is intact and a DS
-  // links a key: anywhere else there is no trusted key to check against.
-  keySignature?: {
-    outcome: RrsetSignatureOutcome;
-    // Unix seconds, from the signature that explains the outcome.
-    inception?: number;
-    expiration?: number;
-  };
+  keys: DnskeyData[];
+  dsRecords: Array<DsData & { matched: boolean }>;
+  // What the RRSIGs over the DNSKEY RRset establish. Only set while the chain
+  // above is intact and a DS links a key: elsewhere no key is trusted to check
+  // against.
+  keySignature?: RrsetSignatureCheck;
+  // The chain down to this zone, so every zone below a break carries it.
   status: DsChainVerdict;
 };
 
 export type DsChain = {
-  // The queried name, lowercased and without a trailing dot. When it is not
-  // a zone apex itself (a host, a wildcard, ...), the last zone is the one
-  // it lives in.
+  // Lowercased, without a trailing dot. When it is not a zone apex (a host, a
+  // wildcard), the last zone is the one it lives in.
   name: string;
   zones: DsChainZone[];
   verdict: DsChainVerdict;
   breakAt?: string;
 };
 
-// Answers must be decoded rdata owned by the queried name, as an
-// authoritative server returns them; rcode tells NXDOMAIN from NODATA for
-// the queried name itself. zone is the zone cut whose servers answered (the
-// deepest delegation followed, '.' for the root). coveringRrsigs are the
-// RRSIGs over the answered RRset, so the query must set the DNSSEC OK bit.
 export type DsChainQuery = (
   name: string,
   type: Extract<RecordType, 'SOA' | 'DNSKEY' | 'DS'>,
 ) => Promise<{
+  // Decoded records of the queried type, owned by the queried name.
   answers: Answer[];
+  // Tells NXDOMAIN from NODATA for the queried name.
   rcode?: string;
+  // The zone cut whose servers answered: the deepest delegation followed, '.'
+  // for the root.
   zone: string;
+  // RRSIGs over the answered RRset, which servers only send when the query
+  // sets the DNSSEC OK bit.
   coveringRrsigs?: RrsigData[];
 }>;
 
@@ -94,143 +78,168 @@ const ROOT_ANCHORS: DsData[] = [
   },
 ];
 
-const dnskeysOf = ({ answers }: { answers: Answer[] }): DnskeyData[] =>
+const MAX_LABELS = 16;
+
+type ZoneRecords = {
+  keys: DnskeyData[];
+  dsRecords: DsData[];
+  keyRrsigs: RrsigData[];
+};
+
+const pickDnskeys = (answers: Answer[]): DnskeyData[] =>
   answers.flatMap((answer) => (answer.type === 'DNSKEY' ? [answer.data] : []));
 
-const dsOf = ({ answers }: { answers: Answer[] }): DsData[] =>
+const pickDsRecords = (answers: Answer[]): DsData[] =>
   answers.flatMap((answer) => (answer.type === 'DS' ? [answer.data] : []));
 
-const suffixesFor = (name: string): string[] => {
-  const clean = name.replace(/^\*\./, '');
-  const labels = clean && clean !== '.' ? clean.split('.') : [];
-  if (labels.length > 16) {
+// Every name below the root that may be a zone apex, top down. A wildcard
+// label is no name of its own.
+const listApexCandidates = (name: string): string[] => {
+  const labels = name.replace(/^\*\./, '').split('.').filter(Boolean);
+
+  if (labels.length > MAX_LABELS) {
     throw new UserFacingError({
       title: 'Domain name is too deep',
-      description: 'DNSSEC chain lookups support up to 16 labels.',
+      description: `DNSSEC chain lookups support up to ${MAX_LABELS} labels.`,
     });
   }
-  return ['.', ...labels.map((_, index) => labels.slice(-index - 1).join('.'))];
+
+  return labels.map((_, index) => labels.slice(-index - 1).join('.'));
+};
+
+const fetchRootRecords = async (query: DsChainQuery): Promise<ZoneRecords> => {
+  const response = await query('.', 'DNSKEY');
+  const keys = pickDnskeys(response.answers);
+
+  if (keys.length === 0) {
+    throw new UserFacingError({
+      title: 'Root DNSKEY records unavailable',
+      description:
+        'The root DNSKEY lookup returned no keys. Please try again shortly.',
+      retryable: true,
+    });
+  }
+
+  return {
+    keys,
+    dsRecords: ROOT_ANCHORS,
+    keyRrsigs: response.coveringRrsigs ?? [],
+  };
+};
+
+// Null when the name is no zone apex: a host, a CNAME or an empty non-terminal
+// lives inside the zone above.
+const fetchZoneRecords = async (
+  name: string,
+  query: DsChainQuery,
+  isQueriedName: boolean,
+): Promise<ZoneRecords | null> => {
+  const responses = await Promise.all([
+    query(name, 'SOA'),
+    query(name, 'DNSKEY'),
+    query(name, 'DS'),
+  ]);
+
+  if (
+    isQueriedName &&
+    responses.some((response) => response.rcode === 'NXDOMAIN')
+  ) {
+    throw new DsChainNameNotFoundError(name);
+  }
+
+  const [soa, dnskey, ds] = responses;
+  const dsRecords = pickDsRecords(ds.answers);
+
+  // A name is an apex when it has a parent DS, its own SOA, or a parent that
+  // delegates it (the walk was referred to its servers). A DNSKEY RRset alone
+  // makes no zone cut. The SOA covers parent and child sharing servers, where
+  // no referral happens; the referral covers servers hosting no zone at the cut.
+  const isApex =
+    dsRecords.length > 0 ||
+    soa.answers.length > 0 ||
+    responses.some((response) => response.zone === name);
+  if (!isApex) return null;
+
+  return {
+    keys: pickDnskeys(dnskey.answers),
+    dsRecords,
+    keyRrsigs: dnskey.coveringRrsigs ?? [],
+  };
+};
+
+const judgeZone = (
+  name: string,
+  { keys, dsRecords, keyRrsigs }: ZoneRecords,
+  chainAbove: DsChainVerdict,
+  now?: number,
+): DsChainZone => {
+  const link = linkKeys(name, dsRecords, keys);
+
+  const zone = {
+    name,
+    keys,
+    dsRecords: dsRecords.map((ds, index) => ({
+      ...ds,
+      matched: link.matched[index],
+    })),
+  };
+
+  if (chainAbove !== 'intact') return { ...zone, status: chainAbove };
+  if (link.status !== 'linked') return { ...zone, status: link.status };
+
+  // Only DS-linked keys may vouch for the key set: a zone must not
+  // authenticate its DNSKEY RRset with a key nothing above it links.
+  const keySignature = checkRrsetSignatures({
+    type: 'DNSKEY',
+    rdatas: keys.map(encodeDnskey),
+    rrsigs: keyRrsigs,
+    ownerName: name,
+    signerName: name,
+    trustedKeys: link.linkedKeys,
+    now: now ?? Math.floor(Date.now() / 1000),
+  });
+
+  return {
+    ...zone,
+    keySignature,
+    status: keySignature.outcome === 'valid' ? 'intact' : 'bad-signature',
+  };
 };
 
 // `now` (Unix seconds) pins the instant every signature is judged against.
-// Without it each signature is judged when it is checked, so a signature that
-// expires while the walk is under way is not reported valid.
+// Without it each is judged when it is checked, so a signature that expires
+// while the walk is under way is not reported valid.
 export const resolveDsChain = async (
   domain: string,
   query: DsChainQuery,
   now?: number,
 ): Promise<DsChain> => {
-  const queried = canonicalDnsName(domain) || '.';
-  const names = suffixesFor(queried);
-  const zones: DsChainZone[] = [];
-  let verdict: DsChainVerdict = 'intact';
-  let breakAt: string | undefined;
+  const name = canonicalDnsName(domain) || '.';
+  const candidates = listApexCandidates(name);
+  const zones = [judgeZone('.', await fetchRootRecords(query), 'intact', now)];
 
-  for (const [index, name] of names.entries()) {
-    const isRoot = index === 0;
-    const [soaResponse, keyResponse, dsResponse] = await Promise.all([
-      isRoot ? null : query(name, 'SOA'),
-      query(name, 'DNSKEY'),
-      isRoot ? null : query(name, 'DS'),
-    ]);
-    if (
-      index === names.length - 1 &&
-      [soaResponse, keyResponse, dsResponse].some(
-        (response) => response?.rcode === 'NXDOMAIN',
-      )
-    ) {
-      throw new DsChainNameNotFoundError(name);
-    }
+  for (const candidate of candidates) {
+    const records = await fetchZoneRecords(
+      candidate,
+      query,
+      candidate === candidates.at(-1),
+    );
+    if (!records) continue;
 
-    const keys = dnskeysOf(keyResponse);
-    if (isRoot && keys.length === 0) {
-      throw new UserFacingError({
-        title: 'Root DNSKEY records unavailable',
-        description:
-          'The root DNSKEY lookup returned no keys. Please try again shortly.',
-        retryable: true,
-      });
-    }
-    const dsRecords = isRoot ? ROOT_ANCHORS : dsOf(dsResponse!);
-    // Only zone apexes link the chain. A name is one when a parent delegates
-    // it (the lookup was referred to its servers) or it has its own SOA or a
-    // parent DS; a DNSKEY RRset alone does not make a zone cut. The SOA
-    // covers parent and child sharing servers, where no referral happens; the
-    // referral covers child servers that host no zone at the cut. Anything
-    // else (a host, a CNAME, an empty non-terminal) lives inside the zone
-    // above.
-    const isApex =
-      isRoot ||
-      dsRecords.length > 0 ||
-      [soaResponse, keyResponse, dsResponse].some(
-        (response) => response?.zone === name,
-      ) ||
-      soaResponse!.answers.some((answer) => answer.type === 'SOA');
-    if (!isApex) continue;
-    const link = linkKeys(name, dsRecords, keys);
-
-    let ownStatus: DsChainVerdict =
-      link.status === 'linked' ? 'intact' : link.status;
-    let keySignature: DsChainZone['keySignature'];
-    if (link.status === 'linked' && verdict === 'intact') {
-      // Only DS-linked keys may vouch for the key set: a zone must not
-      // authenticate its DNSKEY RRset with a key nothing above it links.
-      // Below a break nothing vouches for the DS itself, so there is no
-      // trusted key to check against.
-      const { outcome, rrsig } = checkRrsetSignatures({
-        type: 'DNSKEY',
-        rdatas: keys.map((key) => dnskeyRdata(key)),
-        rrsigs: keyResponse.coveringRrsigs ?? [],
-        ownerName: name,
-        signerName: name,
-        keys: link.linkedKeys,
-        now: now ?? Math.floor(Date.now() / 1000),
-      });
-      keySignature = {
-        outcome,
-        ...(rrsig && {
-          inception: rrsig.inception,
-          expiration: rrsig.expiration,
-        }),
-      };
-      ownStatus = outcome === 'valid' ? 'intact' : 'bad-signature';
-    }
-    if (verdict === 'intact' && ownStatus !== 'intact') {
-      verdict = ownStatus;
-      breakAt = name;
-    }
-
-    zones.push({
-      name,
-      keys: keys.map((key) => ({
-        keyTag: dnskeyKeyTag(key),
-        algorithm: key.algorithm,
-        algorithmName: algorithmName(key.algorithm),
-        isSep: isSepKey(key),
-      })),
-      dsRecords: dsRecords.map((ds, i) => ({
-        keyTag: ds.keyTag,
-        digestType: ds.digestType,
-        digestHex: ds.digest.toString('hex').toUpperCase(),
-        matched: link.matched[i],
-        weakDigest: isWeakDigest(ds.digestType),
-      })),
-      ...(keySignature && { keySignature }),
-      status: verdict,
-    });
+    zones.push(judgeZone(candidate, records, zones.at(-1)!.status, now));
   }
 
   return {
-    name: queried,
+    name,
     zones,
-    verdict,
-    ...(breakAt ? { breakAt } : {}),
+    verdict: zones.at(-1)!.status,
+    breakAt: zones.find((zone) => zone.status !== 'intact')?.name,
   };
 };
 
-// Rejects with a retryable error at deadlineMs, naming the queries still in flight.
-// the abandoned walk runs on until the resolver's own budgets expire; thread an
-// AbortSignal through DsChainQuery if that background load shows up.
+// Rejects with a retryable error at deadlineMs, naming the queries still in
+// flight. The abandoned walk runs on until the resolver's own budgets expire;
+// thread an AbortSignal through DsChainQuery if that background load shows up.
 export const resolveDsChainWithin = async (
   domain: string,
   query: DsChainQuery,
