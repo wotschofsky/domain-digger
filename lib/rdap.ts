@@ -50,8 +50,9 @@ const getListedServer = async (tld: string): Promise<string | undefined> => {
   return services.find(([tlds]) => tlds.includes(tld))?.[1][0];
 };
 
-// Undefined when the bootstrap file could not be read: whether the TLD has a
-// server is then unknown, and a later try can find one.
+// Undefined when the bootstrap file could not be read and no unlisted server
+// is known: whether the TLD has a server is then unknown, and a later try can
+// find one.
 const getRdapServer = async (
   tld: string,
 ): Promise<string | null | undefined> => {

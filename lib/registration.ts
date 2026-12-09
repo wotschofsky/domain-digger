@@ -35,7 +35,13 @@ const classifyFailure = (
 
 const toDay = (timestamp: string) => {
   const date = new Date(timestamp);
-  return isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+  if (isNaN(date.getTime())) return null;
+
+  // An RFC 3339 timestamp leads with the registry's own day, which converting
+  // to UTC can move by one.
+  return (
+    /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0] ?? date.toISOString().slice(0, 10)
+  );
 };
 
 export const lookupRegistration = async (

@@ -40,6 +40,22 @@ describe('lookupRegistration', () => {
     expect(getWhoisOutcome).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['2020-06-01T00:00:00+02:00', '2020-06-01'],
+    ['1997-09-15T22:00:00-05:00', '1997-09-15'],
+  ])('keeps the day the registry wrote in %s', async (eventDate, createdAt) => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({
+        objectClassName: 'domain',
+        events: [{ eventAction: 'registration', eventDate }],
+      }),
+    });
+    expect(await lookupRegistration('example.com')).toMatchObject({
+      createdAt,
+    });
+  });
+
   it('is registered with null fields for an RDAP answer that lists none', async () => {
     lookupRdap.mockResolvedValue({
       status: 'found',
