@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RdapRecord } from './rdap-record';
+import { lookupRegistration } from './registration';
+
+const { lookupRdap, getWhoisOutcome } = vi.hoisted(() => ({
+  lookupRdap: vi.fn(),
+  getWhoisOutcome: vi.fn(),
+}));
+vi.mock('./rdap', () => ({ lookupRdap }));
+vi.mock('./whois', () => ({ getWhoisOutcome }));
+
+beforeEach(() => vi.resetAllMocks());
+
+describe('lookupRegistration', () => {
+  it('takes the fields from an RDAP answer for the base domain, without asking WHOIS', async () => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({
+        objectClassName: 'domain',
+        entities: [
+          {
+            roles: ['registrar'],
+            vcardArray: ['vcard', [['fn', {}, 'text', 'MarkMonitor Inc.']]],
+          },
+        ],
+        events: [
+          { eventAction: 'registration', eventDate: '1997-09-15T04:00:00Z' },
+        ],
+        secureDNS: { delegationSigned: false },
+      }),
+    });
+    expect(await lookupRegistration('www.google.com')).toEqual({
+      status: 'registered',
+      registrar: 'MarkMonitor Inc.',
+      createdAt: '1997-09-15',
+      dnssec: 'unsigned',
+    });
+    expect(lookupRdap).toHaveBeenCalledExactlyOnceWith('google.com');
+    expect(getWhoisOutcome).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['2020-06-01T00:00:00+02:00', '2020-06-01'],
+    ['1997-09-15T22:00:00-05:00', '1997-09-15'],
+  ])('keeps the day the registry wrote in %s', async (eventDate, createdAt) => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({
+        objectClassName: 'domain',
+        events: [{ eventAction: 'registration', eventDate }],
+      }),
+    });
+    expect(await lookupRegistration('example.com')).toMatchObject({
+      createdAt,
+    });
+  });
+
+  it('is registered with null fields for an RDAP answer that lists none', async () => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({ objectClassName: 'domain' }),
+    });
+    expect(await lookupRegistration('google.de')).toEqual({
+      status: 'registered',
+      registrar: null,
+      createdAt: null,
+      dnssec: null,
+    });
+  });
+
+  it('is registered with null fields, not a failed request, for a malformed RDAP answer', async () => {
+    lookupRdap.mockResolvedValue({
+      status: 'found',
+      record: new RdapRecord({
+        objectClassName: 'domain',
+        events: [null],
+        entities: [{ roles: ['registrar'], vcardArray: ['vcard', null] }],
+      }),
+    });
+    expect(await lookupRegistration('example.com')).toEqual({
+      status: 'registered',
+      registrar: null,
+      createdAt: null,
+      dnssec: null,
+    });
+  });
+
+  it('is unregistered for a name RDAP does not know, without asking WHOIS', async () => {
+    lookupRdap.mockResolvedValue({ status: 'not-found' });
+    expect(await lookupRegistration('example.com')).toEqual({
+      status: 'unregistered',
+    });
+    expect(getWhoisOutcome).not.toHaveBeenCalled();
+  });
+
+  it.each(['unsupported', 'failed', 'rate-limited'])(
+    'answers from WHOIS when RDAP is %s',
+    async (status) => {
+      lookupRdap.mockResolvedValue({ status });
+      getWhoisOutcome.mockResolvedValue({ status: 'unregistered' });
+      expect(await lookupRegistration('www.example.com')).toEqual({
+        status: 'unregistered',
+      });
+      expect(getWhoisOutcome).toHaveBeenCalledExactlyOnceWith(
+        'www.example.com',
+      );
+    },
+  );
+
+  it.each([
+    // A rate limit is worth a later try whatever WHOIS said.
+    ['rate-limited', 'rate-limited', 'unsupported'],
+    ['rate-limited', 'rate-limited', 'unknown'],
+    ['no-source', 'unsupported', 'unsupported'],
+    // A server exists on one side, so a later try can work.
+    ['failed', 'failed', 'unsupported'],
+    ['failed', 'unsupported', 'unknown'],
+  ])(
+    'is unknown for the reason %s when RDAP is %s and WHOIS is %s',
+    async (reason, rdap, whois) => {
+      lookupRdap.mockResolvedValue({ status: rdap });
+      getWhoisOutcome.mockResolvedValue({ status: whois });
+      expect(await lookupRegistration('example.com')).toEqual({
+        status: 'unknown',
+        reason,
+      });
+    },
+  );
+});

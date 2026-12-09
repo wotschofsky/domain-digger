@@ -84,8 +84,15 @@ export type WhoisOutcome =
       dnssec: string | null;
     }
   | { status: 'unregistered' }
+  // IANA lists no WHOIS server for the TLD, so there is none to ask.
+  | { status: 'unsupported' }
   // The lookup failed, so registration is neither confirmed nor ruled out.
   | { status: 'unknown' };
+
+// whoiser reports a TLD without a WHOIS server only through its message. Its
+// 'TLD "x" not found' also covers an empty reply from IANA, so it is not one.
+const hasNoWhoisServer = (error: unknown) =>
+  error instanceof Error && /^TLD for ".+" not supported$/.test(error.message);
 
 export const getWhoisOutcome = async (
   domain: string,
@@ -96,13 +103,14 @@ export const getWhoisOutcome = async (
   try {
     [response] = await queryWhois(baseDomain);
   } catch (error) {
-    // Swallowed into "Unavailable" tiles, so nothing else logs it.
+    // Swallowed into the tiles' text, so nothing else logs it.
     log.warn({
       message: 'whois_summary_failed',
       domain: baseDomain,
       error: serializeError(error),
     });
-    return { status: 'unknown' };
+
+    return { status: hasNoWhoisServer(error) ? 'unsupported' : 'unknown' };
   }
 
   const { data, raw } = response;

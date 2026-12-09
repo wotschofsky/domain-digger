@@ -3,14 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET } from './route';
 
-const { whoisDomain, logger } = vi.hoisted(() => ({
+const { whoisDomain, lookupRdap, logger } = vi.hoisted(() => ({
   whoisDomain: vi.fn(),
+  lookupRdap: vi.fn(),
   logger: { set: vi.fn(), error: vi.fn() },
 }));
 vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
+vi.mock('@/lib/rdap', () => ({ lookupRdap }));
 vi.mock('@/lib/evlog', () => ({
   useLogger: () => logger,
   withEvlog: (handler: unknown) => handler,
@@ -60,6 +62,8 @@ const summary = async (domain?: string) => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('fetch', fetchMock);
+  // No RDAP server is known, so a lookup takes the WHOIS path.
+  lookupRdap.mockResolvedValue({ status: 'unsupported' });
   verisign({ Registrar: 'Example Registrar, Inc.' });
   listings({});
 });
@@ -140,6 +144,28 @@ describe('domain summary API', () => {
           createdAt: 'Unavailable',
           dnssec: 'Unavailable',
           sale: null,
+        },
+      });
+    },
+  );
+
+  it.each([
+    ['Rate limited', 'rate-limited'],
+    ['No data source', 'unsupported'],
+  ])(
+    'reads %s, briefly cached, when RDAP is %s and the TLD has no WHOIS server',
+    async (label, status) => {
+      lookupRdap.mockResolvedValue({ status });
+      whoisDomain.mockRejectedValue(
+        new Error('TLD for "example.tools" not supported'),
+      );
+      expect(await summary('example.tools')).toMatchObject({
+        cache: 'public, max-age=60, s-maxage=60',
+        tiles: {
+          status: 'unknown',
+          registrar: label,
+          createdAt: label,
+          dnssec: label,
         },
       });
     },
