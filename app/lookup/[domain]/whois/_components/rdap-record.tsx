@@ -77,75 +77,85 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
   server,
   record,
   now,
-}) => (
-  <>
-    <Collapsible>
-      <div className="mt-8 mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-2xl font-bold tracking-tight break-all sm:text-3xl">
-          {server}
-        </h2>
-        <CollapsibleTrigger className="cursor-pointer text-sm text-zinc-500 underline decoration-dotted underline-offset-4 dark:text-zinc-400">
-          View raw RDAP response
-        </CollapsibleTrigger>
-      </div>
+}) => {
+  const { raw } = record;
 
-      <CollapsibleContent>
-        <pre className="mb-4 max-h-[32rem] overflow-auto rounded border border-zinc-300 bg-zinc-200 p-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">
-          {record.raw}
-        </pre>
-      </CollapsibleContent>
-    </Collapsible>
+  return (
+    <>
+      <Collapsible>
+        <div className="mt-8 mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-2xl font-bold tracking-tight break-all sm:text-3xl">
+            {server}
+          </h2>
+          {raw && (
+            <CollapsibleTrigger className="cursor-pointer text-sm text-zinc-500 underline decoration-dotted underline-offset-4 dark:text-zinc-400">
+              View raw RDAP response
+            </CollapsibleTrigger>
+          )}
+        </div>
 
-    <dl className="text-sm/6">
-      {record.name && (
-        <Row label="Domain">
-          {record.name}
-          {record.registryId && <Note>Registry ID {record.registryId}</Note>}
-        </Row>
-      )}
+        {raw && (
+          <CollapsibleContent>
+            <pre className="mb-4 max-h-[32rem] overflow-auto rounded border border-zinc-300 bg-zinc-200 p-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">
+              {raw}
+            </pre>
+          </CollapsibleContent>
+        )}
+      </Collapsible>
 
-      {record.events.map((event) => (
-        <EventRow key={event.label} {...event} now={now} />
-      ))}
+      <dl className="text-sm/6">
+        {record.name && (
+          <Row label="Domain">
+            {record.name}
+            {record.registryId && <Note>Registry ID {record.registryId}</Note>}
+          </Row>
+        )}
 
-      {record.contacts.map((contact) => (
-        <ContactRow key={contact.role} contact={contact} />
-      ))}
+        {record.events.map((event) => (
+          <EventRow key={event.label} {...event} now={now} />
+        ))}
 
-      {record.statuses.length > 0 && (
-        <Row label="Status">
-          {record.statuses.map(({ name, description }) => (
-            <div key={name}>
-              {name}
-              {description && <Note>{description}</Note>}
-            </div>
-          ))}
-        </Row>
-      )}
+        {record.contacts.map((contact) => (
+          <ContactRow key={contact.role} contact={contact} />
+        ))}
 
-      {record.nameservers.length > 0 && (
-        <Row label="Name servers">
-          <ul>
-            {record.nameservers.map((nameserver) => (
-              <li key={nameserver}>
-                <DomainLink domain={nameserver.replace(/\.$/, '')} />
-              </li>
+        {record.statuses.length > 0 && (
+          <Row label="Status">
+            {record.statuses.map(({ name, description }) => (
+              <div key={name}>
+                {name}
+                {description && <Note>{description}</Note>}
+              </div>
             ))}
-          </ul>
-        </Row>
-      )}
+          </Row>
+        )}
 
-      {record.delegation && (
-        <Row label="DNSSEC">
-          {record.delegation === 'signedDelegation' ? 'Signed' : 'Unsigned'}
-          {record.dsRecords.map((ds) => (
-            <Note key={`${ds.keyTag}-${ds.digest}`}>
-              DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
-              {getAlgorithmName(ds.algorithm)} · {getDigestName(ds.digestType)}
-            </Note>
-          ))}
-        </Row>
-      )}
-    </dl>
-  </>
-);
+        {record.nameservers.length > 0 && (
+          <Row label="Name servers">
+            <ul>
+              {record.nameservers.map((nameserver) => (
+                <li key={nameserver}>
+                  <DomainLink domain={nameserver.replace(/\.$/, '')} />
+                </li>
+              ))}
+            </ul>
+          </Row>
+        )}
+
+        {/* A DS record signs the delegation whether or not the flag is sent. */}
+        {(record.delegation || record.dsRecords.length > 0) && (
+          <Row label="DNSSEC">
+            {record.delegation === 'unsigned' ? 'Unsigned' : 'Signed'}
+            {record.dsRecords.map((ds) => (
+              <Note key={`${ds.keyTag}-${ds.digest}`}>
+                DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
+                {getAlgorithmName(ds.algorithm)} ·{' '}
+                {getDigestName(ds.digestType)}
+              </Note>
+            ))}
+          </Row>
+        )}
+      </dl>
+    </>
+  );
+};

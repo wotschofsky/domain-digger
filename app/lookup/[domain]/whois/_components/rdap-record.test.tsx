@@ -102,4 +102,44 @@ describe('RdapRecordView', () => {
     );
     expect(readRows(markup)).toEqual([['Domain', 'example.de']]);
   });
+
+  it('shows DS records the registry lists without the delegationSigned flag', () => {
+    const markup = renderToStaticMarkup(
+      <RdapRecordView
+        server="rdap.example"
+        now={new Date('2026-12-08T16:00:00Z')}
+        record={
+          new RdapRecord({
+            objectClassName: 'domain',
+            secureDNS: {
+              dsData: [
+                { keyTag: 2371, algorithm: 13, digestType: 2, digest: '90F7' },
+              ],
+            },
+          })
+        }
+      />,
+    );
+    expect(readRows(markup)).toEqual([
+      ['DNSSEC', 'SignedDS key tag 2371 · ECDSAP256SHA256 · SHA-256'],
+    ]);
+  });
+
+  it('offers no raw response when the answer is nested too deep to format', () => {
+    const markup = renderToStaticMarkup(
+      <RdapRecordView
+        server="rdap.example"
+        now={new Date('2026-12-08T16:00:00Z')}
+        record={
+          new RdapRecord({
+            objectClassName: 'domain',
+            ldhName: 'example.com',
+            notices: JSON.parse('['.repeat(20_000) + ']'.repeat(20_000)),
+          })
+        }
+      />,
+    );
+    expect(markup).not.toContain('View raw RDAP response');
+    expect(readRows(markup)).toEqual([['Domain', 'example.com']]);
+  });
 });
