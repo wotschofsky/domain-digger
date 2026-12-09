@@ -60,17 +60,21 @@ export const linkKeys = (
     usable.filter((ds) => !hasStrong || ds.digestType !== SHA1),
   );
 
+  // An answer may repeat a DNSKEY. Matching distinct keys only keeps the copies
+  // from multiplying the work and memory by the number of DS records.
+  const distinctKeys = [
+    ...new Map(
+      keys.map((key) => [encodeDnskey(key).toString('hex'), key]),
+    ).values(),
+  ];
+
   const matches = dsRecords.map((ds) =>
-    keys.filter((key) => matchesKey(ds, key, zoneName)),
+    distinctKeys.filter((key) => matchesKey(ds, key, zoneName)),
   );
 
-  // Keyed by RDATA: a key that several DS records match, or that the answer
-  // repeats, is linked once.
-  const linkedKeys = new Map(
-    matches
-      .filter((_, index) => deciding.has(dsRecords[index]))
-      .flat()
-      .map((key) => [encodeDnskey(key).toString('hex'), key]),
+  // A Set: several DS records can match one key.
+  const linkedKeys = new Set(
+    matches.filter((_, index) => deciding.has(dsRecords[index])).flat(),
   );
 
   return {
@@ -80,7 +84,7 @@ export const linkKeys = (
         : linkedKeys.size === 0
           ? 'mismatch'
           : 'linked',
-    linkedKeys: [...linkedKeys.values()],
+    linkedKeys: [...linkedKeys],
     matched: matches.map((matching) => matching.length > 0),
   };
 };

@@ -1,9 +1,17 @@
 import type { DnskeyData, DsData } from 'dns-packet';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type * as Wire from './wire';
 import { computeDsDigest, linkKeys } from './ds';
 import { RFC_DS, RFC_KEY } from './test-vectors';
-import { getKeyTag } from './wire';
+import { encodeDnskey, getKeyTag } from './wire';
+
+// Counts DNSKEY encodings while keeping the real one.
+vi.mock('./wire', async (importOriginal) => {
+  const actual = await importOriginal<typeof Wire>();
+
+  return { ...actual, encodeDnskey: vi.fn(actual.encodeDnskey) };
+});
 
 const ZONE = 'dskey.example.com';
 
@@ -63,6 +71,16 @@ describe('linkKeys', () => {
     );
 
     expect(link.linkedKeys).toEqual([other, RFC_KEY]);
+  });
+
+  it('hashes a repeated DNSKEY once per DS record, not once per copy', () => {
+    const dsRecords = Array.from({ length: 40 }, () => buildDs(2));
+    const keys = Array.from({ length: 40 }, () => ({ ...RFC_KEY }));
+    vi.mocked(encodeDnskey).mockClear();
+
+    expect(linkKeys(ZONE, dsRecords, keys).linkedKeys).toEqual([RFC_KEY]);
+    // 40 to tell the copies apart and 40 to hash the one distinct key.
+    expect(vi.mocked(encodeDnskey).mock.calls.length).toBeLessThan(40 * 40);
   });
 
   it('does not match a DS hashed over another owner name', () => {

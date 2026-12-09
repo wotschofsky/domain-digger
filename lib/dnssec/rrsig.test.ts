@@ -141,7 +141,7 @@ describe('checkRrsetSignatures', () => {
     ).toBe('invalid');
   });
 
-  it('rejects a valid signature that names another zone as its signer (RFC 4035 §5.3.1)', () => {
+  it('rejects a signature that names another zone as its signer (RFC 4035 §5.3.1)', () => {
     const signer = generateSigner(13);
     const keys = [signer.dnskey];
     const rrsig = signDnskeyRrset('example', keys, signer, WINDOW);
@@ -222,8 +222,8 @@ describe('checkRrsetSignatures', () => {
 
     expect(checkKeySet({ keys, rrsigs })).toBe('invalid');
     expect(verifyWithDnskey).toHaveBeenCalledTimes(8);
-    // Work past the budget is skipped too: one RRset encoding for the RRSIG
-    // that spent it, one tag per key.
+    // Past the budget no RRset is encoded and no key tag computed again: one
+    // encoding for the RRSIG that spent it, one tag per key.
     expect(encodeSignedData).toHaveBeenCalledTimes(1);
     expect(getKeyTag).toHaveBeenCalledTimes(16);
   });
@@ -244,6 +244,38 @@ describe('checkRrsetSignatures', () => {
 
     expect(checkKeySet({ keys, rrsigs: [...forged, genuine] })).toBe('valid');
     expect(checkKeySet({ keys, rrsigs: [genuine, ...forged] })).toBe('valid');
+  });
+
+  it('tries RRSIGs with equal expiration in one order, whatever the answer order', () => {
+    const signer = generateSigner(13);
+    const keys = [signer.dnskey];
+    const genuine = signDnskeyRrset('example', keys, signer, {
+      ...WINDOW,
+      inception: 1200,
+    });
+    // Each sorts after the genuine RRSIG: 0xff is past any P-256 signature,
+    // and a later inception goes before the signature bytes are compared.
+    const forgeries = {
+      'later signature bytes': { signature: Buffer.alloc(64, 0xff) },
+      'earlier inception': { inception: 1000, signature: Buffer.alloc(64) },
+    };
+
+    for (const [difference, fields] of Object.entries(forgeries)) {
+      // Enough forgeries to spend the whole budget.
+      const forged = Array.from({ length: 8 }, () => ({
+        ...genuine,
+        ...fields,
+      }));
+
+      expect(
+        checkKeySet({ keys, rrsigs: [...forged, genuine] }),
+        difference,
+      ).toBe('valid');
+      expect(
+        checkKeySet({ keys, rrsigs: [genuine, ...forged] }),
+        difference,
+      ).toBe('valid');
+    }
   });
 
   it('verifies an RRset whose answer repeats a record', () => {

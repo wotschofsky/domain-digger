@@ -55,6 +55,18 @@ const findMetadataFailure = (
   if (now > rrsig.expiration) return 'expired';
 };
 
+// Longest-lived first, so the budget goes to the signatures that would win.
+// The other fields break ties, so the answer's order changes neither the
+// outcome nor what the page shows.
+const compareRrsigs = (a: RrsigData, b: RrsigData): number =>
+  b.expiration - a.expiration ||
+  a.keyTag - b.keyTag ||
+  a.algorithm - b.algorithm ||
+  a.signersName.localeCompare(b.signersName) ||
+  b.inception - a.inception ||
+  a.originalTTL - b.originalTTL ||
+  Buffer.compare(a.signature, b.signature);
+
 // The longest-lived signature that verifies within the budget wins. With none,
 // the outcome names the failure that best explains why: expired before
 // not-yet-valid before invalid.
@@ -63,10 +75,9 @@ export const checkRrsetSignatures = (
 ): RrsetSignatureCheck => {
   const { type, rdatas, rrsigs, ownerName, trustedKeys } = params;
 
-  // Longest-lived first, so the budget goes to the signatures that would win.
   const covering = rrsigs
     .filter((rrsig) => rrsig.typeCovered === type)
-    .toSorted((a, b) => b.expiration - a.expiration);
+    .toSorted(compareRrsigs);
   if (covering.length === 0) return { outcome: 'missing' };
 
   // Tagged once: an answer can pair hundreds of RRSIGs with hundreds of keys.

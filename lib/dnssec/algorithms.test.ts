@@ -31,7 +31,7 @@ describe('verifyWithDnskey', () => {
     expect(verify(8, Buffer.alloc(0)), 'empty RSA key').toBe(false);
   });
 
-  it('rejects an ECDSA key that is not exactly two coordinates long (RFC 6605 §4)', () => {
+  it('rejects an ECDSA key that is not exactly two coordinates long', () => {
     const signer = generateSigner(13);
     const signature = signData(signer, data);
     const x = signer.dnskey.key.subarray(0, 32);

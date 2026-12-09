@@ -70,8 +70,8 @@ const toJwk = (verifier: Verifier, key: Buffer): JsonWebKey => {
       };
     }
     case 'EC': {
-      // Node reads a coordinate as an integer of any length, so a padded key
-      // would pass. RFC 6605 §4 fixes the length.
+      // The key is the point x | y (RFC 6605 §4). Node reads a coordinate as
+      // an integer of any length, so a padded key would pass.
       if (key.length !== verifier.keyBytes) throw new Error('Bad key length');
 
       const half = key.length / 2;
