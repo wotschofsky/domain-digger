@@ -76,7 +76,7 @@ describe('linkKeys', () => {
     ).toEqual([RFC_KEY, other]);
   });
 
-  it('hashes a DNSKEY once, however many DS records point at it and copies the answer holds', () => {
+  it('hashes a DNSKEY once per digest type, however many DS records point at it and copies the answer holds', () => {
     const dsRecords = Array.from({ length: 40 }, () => buildDs(2));
     const keys = Array.from({ length: 40 }, () => ({ ...RFC_KEY }));
     vi.mocked(encodeDnskey).mockClear();

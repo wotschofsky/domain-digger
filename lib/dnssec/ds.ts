@@ -79,9 +79,9 @@ export const linkKeys = (
   const hasStrong = usable.some((ds) => ds.digestType !== SHA1);
   const deciding = usable.filter((ds) => !hasStrong || ds.digestType !== SHA1);
 
-  // A DS may only point at a zone key (RFC 4034 §5.2). Each key once and in
-  // RDATA order, so neither the order of the answer nor its repeats change the
-  // outcome or the work.
+  // A DS may only point at a zone key (RFC 4034 §5.2). Each distinct key once
+  // and in RDATA order, so the linked keys depend on neither the order of the
+  // answer nor its repeats.
   const candidates = keys
     .filter(isZoneKey)
     .map((key) => ({ key, rdata: encodeDnskey(key) }))
