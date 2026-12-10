@@ -51,7 +51,7 @@ type EventRowProps = RdapRecord['events'][number] & { now: Date };
 
 const EventRow: FC<EventRowProps> = ({ label, date, now }) => {
   const day = toDay(date);
-  // A date toDay reads no day from is shown as sent.
+  // Still the registry's answer, so a date toDay reads no day from is shown.
   if (!day) return <Row label={label}>{date}</Row>;
 
   return (

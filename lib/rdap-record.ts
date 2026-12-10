@@ -178,7 +178,7 @@ const describeStatus = (status: string): string | null => {
   const who = party === 'client' ? 'registrar' : 'registry';
 
   if (hold) {
-    return `The ${who} has taken the domain out of the DNS, so it does not resolve.`;
+    return `The ${who} keeps the domain out of the DNS, so it does not resolve.`;
   }
 
   const action = PROHIBITED_ACTIONS.get(prohibited);

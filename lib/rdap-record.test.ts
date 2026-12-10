@@ -7,10 +7,10 @@ describe('toDay', () => {
     ['2020-06-01T00:00:00+02:00', '2020-06-01'],
     ['2009-02-17', '2009-02-17'],
     ['unknown', null],
+    ['Feb 17 2009', null],
     ['2020-13-45T00:00:00Z', null],
     // JavaScript reads these as dates the registry never wrote.
     ['0', null],
-    ['Feb 17 2009', null],
     ['2026-02-31T12:00:00Z', null],
   ])('reads %s as %s', (timestamp, day) => {
     expect(toDay(timestamp)).toBe(day);
@@ -525,7 +525,7 @@ describe('RdapRecord', () => {
   it.each([
     [
       'client hold',
-      'The registrar has taken the domain out of the DNS, so it does not resolve.',
+      'The registrar keeps the domain out of the DNS, so it does not resolve.',
     ],
     ['serverUpdateProhibited', 'The registry blocks changes to the domain.'],
     ['active', 'In use and published in the DNS.'],

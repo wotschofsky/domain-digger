@@ -122,7 +122,7 @@ const lookupWhoisData = async (
 
 // Null when there is nothing to show: RDAP does not know the name, or RDAP has
 // no server or was not asked (source 'whois') and no WHOIS server sent any
-// text. Asks about the name as given, so a caller can force a lookup below the
+// text. Asks about the whole name, so a caller can force a lookup below the
 // registrable domain.
 export const lookupRegistrationData = async (
   domain: string,
