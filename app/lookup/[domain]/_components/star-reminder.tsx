@@ -122,7 +122,7 @@ export const StarReminder: FC = () => {
 
   const mostRecentStargazer = data.recentStargazers[0]?.name;
 
-  // Without a name the message would read "undefined and 3 others"
+  // A missing name must not print "undefined and 3 others"
   const stargazersMessage = mostRecentStargazer
     ? `${mostRecentStargazer} and ${data.totalStars - 1} others\nhave recently starred Domain Digger`
     : `${data.totalStars} people have starred Domain Digger`;
@@ -134,12 +134,13 @@ export const StarReminder: FC = () => {
           <AlertDialogTitle className="text-center text-lg font-bold">
             Enjoying Domain Digger?
           </AlertDialogTitle>
-          {/* asChild: the default <p> cannot contain the div/p children below */}
+          {/* asChild: the default <p> cannot contain the div/p children */}
           <AlertDialogDescription asChild>
             <div className="space-y-4">
               <div className="flex justify-center">
                 {data.recentStargazers.map((user, index) => (
-                  // oxlint-disable-next-line nextjs/no-img-element -- Fetch these small, optional avatars directly from GitHub.
+                  /* oxlint-disable-next-line nextjs/no-img-element --
+                     Fetch these small, optional avatars directly from GitHub. */
                   <img
                     key={index}
                     className="aspect-square w-8 scale-125 rounded-full border-2 border-white bg-zinc-200 dark:border-zinc-900 dark:bg-zinc-800"

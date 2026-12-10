@@ -11,6 +11,7 @@ vi.mock('@/app/api/stargazers-summary/hook', () => ({
     data: { recentStargazers: [], totalStars: 0 },
   }),
 }));
+
 vi.mock('@/lib/analytics', () => ({
   useAnalytics: () => ({ reportEvent }),
 }));
@@ -43,7 +44,7 @@ const advance = (ms: number) =>
 
 const getDialog = () => document.querySelector('[role="alertdialog"]');
 
-it('keeps the 2-minute first deadline across remounts and returns 7 days after a dismissal', async () => {
+it('stays hidden for 90 seconds and has shown once by two minutes across a remount, and after a dismissal stays hidden for over a day before returning', async () => {
   await act(async () => root.render(<StarReminder />));
   await advance(90_000);
   expect(getDialog()).toBeNull();

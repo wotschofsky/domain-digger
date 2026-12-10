@@ -13,6 +13,7 @@ const fixtures = vi.hoisted(() => ({
     link: 'https://seller.example/buy' as string | null,
   },
 }));
+
 const buildTiles = (sale: typeof fixtures.sale | null = fixtures.sale) => ({
   status: 'registered',
   registrar: 'Example registrar',
@@ -34,12 +35,14 @@ describe('domain summary sale link', () => {
     fixtures.sale.fallbackDomain = null;
     fixtures.sale.prices = ['€2,500'];
     fixtures.sale.link = 'https://seller.example/buy';
+
     fixtures.summary.mockReturnValue({
       data: buildTiles(),
       isLoading: false,
       isValidating: false,
       mutate: fixtures.retry,
     });
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -55,7 +58,7 @@ describe('domain summary sale link', () => {
     await act(async () => root.render(<DomainSummary domain={domain} />));
   };
 
-  it('exposes an external sale link only after confirmation, and cancelling withdraws it', async () => {
+  it('keeps the external sale link out of the page until the confirmation dialog opens, and cancelling withdraws it', async () => {
     await render();
 
     expect(container.textContent).toContain('€2,500');
@@ -64,9 +67,11 @@ describe('domain summary sale link', () => {
 
     expect(button.hasAttribute('aria-label')).toBe(false);
     expect(button.textContent).toContain('€2,500');
+
     expect(button.querySelector('.sr-only')?.textContent).toContain(
       'external website',
     );
+
     expect(document.querySelector('a')).toBeNull();
 
     await act(async () => container.querySelector('button')!.click());
@@ -90,6 +95,7 @@ describe('domain summary sale link', () => {
   it('continuing to the external listing closes the confirmation', async () => {
     await render();
     await act(async () => container.querySelector('button')!.click());
+
     const outgoing = document.querySelector<HTMLAnchorElement>(
       '[role="alertdialog"] a',
     )!;
@@ -97,22 +103,24 @@ describe('domain summary sale link', () => {
     document.addEventListener('click', (event) => event.preventDefault(), {
       once: true,
     });
+
     await act(async () => outgoing.click());
 
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
-  it('fetches the WHOIS and sale tiles in one domain-summary request', async () => {
+  it('requests the domain-summary endpoint for the domain and renders the registrar and sale price', async () => {
     await render();
 
     expect(fixtures.summary).toHaveBeenCalledWith(
       '/api/domain-summary?domain=example.com',
     );
+
     expect(container.textContent).toContain('Example registrar');
     expect(container.textContent).toContain('€2,500');
   });
 
-  it('shows only placeholders and no sale link while the summary loads', async () => {
+  it('keeps the Registrar heading but shows no sale tile or button while the summary loads', async () => {
     fixtures.summary.mockReturnValue({ data: undefined, isLoading: true });
     await render();
 
@@ -121,11 +129,12 @@ describe('domain summary sale link', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it('shows the WHOIS tiles without a sale tile for a domain not for sale', async () => {
+  it('shows the registrar and an unlisted tile but no sale tile for a domain not for sale', async () => {
     fixtures.summary.mockReturnValue({
       data: buildTiles(null),
       isLoading: false,
     });
+
     await render();
 
     expect(container.textContent).toContain('Example registrar');
@@ -133,18 +142,19 @@ describe('domain summary sale link', () => {
     expect(container.textContent).not.toContain('For sale');
   });
 
-  it('shows an unregistered domain’s status without any WHOIS tiles', async () => {
+  it('shows an unregistered domain’s status without a registrar tile', async () => {
     fixtures.summary.mockReturnValue({
       data: { status: 'unregistered' },
       isLoading: false,
     });
+
     await render();
 
     expect(container.textContent).toContain('Not registered');
     expect(container.textContent).not.toContain('Registrar');
   });
 
-  it('links an email listing straight to the seller’s address, without confirmation or a new tab', async () => {
+  it('renders an email listing as a mailto link to the seller, with no confirmation button, dialog or target', async () => {
     fixtures.sale.prices = ['$195,000'];
     fixtures.sale.link = 'mailto:sales@sun.com.py';
     await render();
@@ -153,15 +163,17 @@ describe('domain summary sale link', () => {
     expect(link.querySelector('span')?.textContent).toBe('$195,000');
     expect(link.getAttribute('href')).toBe('mailto:sales@sun.com.py');
     expect(link.hasAttribute('aria-label')).toBe(false);
+
     expect(link.querySelector('.sr-only')?.textContent).toContain(
       'Contact seller by email',
     );
+
     expect(link.hasAttribute('target')).toBe(false);
     expect(container.querySelector('button')).toBeNull();
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
 
-  it('reads an email listing without a price as advertised for sale, not as indicative', async () => {
+  it('labels an email listing without a price as advertised for sale, not as indicative', async () => {
     fixtures.sale.prices = [];
     fixtures.sale.link = 'mailto:seller@example.com';
     await render();
@@ -169,6 +181,7 @@ describe('domain summary sale link', () => {
     expect(container.querySelector('a span')?.textContent).toBe(
       'Advertised for sale',
     );
+
     expect(container.textContent).not.toContain('indicative');
   });
 
@@ -206,6 +219,7 @@ describe('domain summary sale link', () => {
 
   it('shows a retryable error instead of loading forever, and a successful retry shows the summary', async () => {
     const success = fixtures.summary();
+
     fixtures.summary.mockReturnValue({
       data: undefined,
       error: new Error('Request failed'),
@@ -213,17 +227,20 @@ describe('domain summary sale link', () => {
       isValidating: false,
       mutate: fixtures.retry,
     });
+
     await render();
 
     expect(container.querySelector('[role="alert"] span')?.textContent).toBe(
       'Domain summary unavailable',
     );
+
     expect(container.textContent).not.toContain('Registrar');
     expect(container.querySelector('button')?.textContent).toBe('Retry');
 
     fixtures.retry.mockImplementation(async () =>
       fixtures.summary.mockReturnValue(success),
     );
+
     await act(async () => container.querySelector('button')!.click());
 
     expect(fixtures.retry).toHaveBeenCalledOnce();
@@ -236,6 +253,7 @@ describe('domain summary sale link', () => {
 
   it('keeps the error when a manual retry fails too', async () => {
     fixtures.retry.mockRejectedValue(new Error('Request failed'));
+
     fixtures.summary.mockReturnValue({
       data: undefined,
       error: new Error('Request failed'),
@@ -243,6 +261,7 @@ describe('domain summary sale link', () => {
       isValidating: false,
       mutate: fixtures.retry,
     });
+
     await render();
     await act(async () => container.querySelector('button')!.click());
 
@@ -250,7 +269,7 @@ describe('domain summary sale link', () => {
     expect(container.querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it('disables the retry button while a retry is in flight', async () => {
+  it('disables the retry button while the summary revalidates', async () => {
     fixtures.summary.mockReturnValue({
       data: undefined,
       error: new Error('Request failed'),
@@ -258,6 +277,7 @@ describe('domain summary sale link', () => {
       isValidating: true,
       mutate: fixtures.retry,
     });
+
     await render();
     const retry = container.querySelector('button')!;
 
@@ -270,6 +290,7 @@ describe('domain summary sale link', () => {
       ...fixtures.summary(),
       error: new Error('Request failed'),
     });
+
     await render();
 
     expect(container.querySelector('[role="alert"]')).toBeNull();

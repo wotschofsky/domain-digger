@@ -42,7 +42,6 @@ const CarbonAd: FC<CarbonAdProps> = ({ className, onBlocked, onShown }) => {
 
     let adSeen = false;
 
-    // An ad can already be in place when the slot returns from a hidden route
     const checkVisible = () => {
       if (!container.querySelector<HTMLElement>('#carbonads')?.offsetHeight) {
         return;
@@ -56,25 +55,31 @@ const CarbonAd: FC<CarbonAdProps> = ({ className, onBlocked, onShown }) => {
       }
     };
 
+    // An ad can already be in place, since a narrow viewport hides the mounted
+    // slot without removing its ad
     checkVisible();
 
-    // Carbon inserts an ad for every response it gets and cancels nothing.
-    // Moving the tag into a new slot refreshes even if an earlier request is
-    // still pending, so two ads can land. Carbon's policy allows one.
+    // Carbon's policy allows one ad, but Carbon inserts one for every response
+    // and cancels nothing. Moving the tag into a new slot refreshes even while
+    // an earlier request is pending, so two ads can land.
     const observer = new MutationObserver(() => {
       checkVisible();
+
       container
         .querySelectorAll('#carbonads')
         .forEach((ad, index) => index > 0 && ad.remove());
     });
+
     observer.observe(container, { childList: true });
 
     if (!script) {
       script = document.createElement('script');
       script.async = true;
       script.type = 'text/javascript';
+
       script.src =
         '//cdn.carbonads.com/carbon.js?serve=CWBI62QJ&placement=diggertools&format=cover';
+
       script.id = '_carbonads_js';
     }
 
@@ -103,6 +108,7 @@ const CarbonAd: FC<CarbonAdProps> = ({ className, onBlocked, onShown }) => {
   // Serves a fresh ad on client-side navigations, which Carbon's placement
   // policy permits, through Carbon's own refresh rather than a second script.
   const servedPathname = useRef(pathname);
+
   useEffect(() => {
     // Not marked as served while hidden, so widening the window catches up
     if (!isDesktop || servedPathname.current === pathname) return;

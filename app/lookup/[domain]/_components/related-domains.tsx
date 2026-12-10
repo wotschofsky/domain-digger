@@ -17,6 +17,7 @@ const getRecommendations = (original: string) => {
   const domains = [];
 
   const splitOriginal = original.split('.');
+
   for (let i = 0; i < splitOriginal.length; i++) {
     const domain = splitOriginal.slice(i).join('.');
     if (domain === original) continue;

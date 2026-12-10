@@ -18,10 +18,12 @@ class ErrorBoundary extends Component<
   { failed: boolean }
 > {
   state = { failed: false };
+
   static getDerivedStateFromError = (error: unknown) => {
     errors.push(error);
     return { failed: true };
   };
+
   render = () => (this.state.failed ? null : this.props.children);
 }
 
