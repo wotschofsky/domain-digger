@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import { RdapRecord } from './rdap-record';
+import { RdapRecord, toDay } from './rdap-record';
+
+describe('toDay', () => {
+  it.each([
+    ['2020-06-01T00:00:00+02:00', '2020-06-01'],
+    ['2009-02-17', '2009-02-17'],
+    // JavaScript reads these as dates the registry never wrote.
+    ['0', null],
+    ['Feb 17 2009', null],
+    ['2020-13-45T00:00:00Z', null],
+    ['unknown', null],
+  ])('reads %s as %s', (timestamp, day) => {
+    expect(toDay(timestamp)).toBe(day);
+  });
+});
 
 describe('RdapRecord', () => {
+  it('names a domain by its Unicode form when the registry sends no LDH name', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      unicodeName: 'bücher.example',
+    });
+
+    expect(record.name).toBe('bücher.example');
+  });
+
   it('reads the registrar and the registration date of a gTLD answer', () => {
     // Trimmed from https://rdap.verisign.com/com/v1/domain/google.com.
     const record = new RdapRecord({

@@ -74,15 +74,13 @@ const listObjects = (value: unknown) => toList(value).filter(isObject);
 export const isRdapDomain = (body: unknown): body is RdapDomain =>
   isObject(body) && body.objectClassName === 'domain';
 
-// Null for a timestamp that is no date. An RFC 3339 timestamp leads with the
-// registry's own day, which converting to UTC can move by one.
+// The registry's own day, which leads an RFC 3339 timestamp and which
+// converting to UTC can move by one. Null for anything else: JavaScript would
+// read "0" as a day in 2000.
 export const toDay = (timestamp: string) => {
-  const date = new Date(timestamp);
-  if (isNaN(date.getTime())) return null;
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0];
 
-  return (
-    /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0] ?? date.toISOString().slice(0, 10)
-  );
+  return day && !isNaN(new Date(timestamp).getTime()) ? day : null;
 };
 
 // Registries also send numbers where a string belongs.
@@ -191,8 +189,12 @@ export class RdapRecord {
     return isObject(this.domain.secureDNS) ? this.domain.secureDNS : {};
   }
 
+  // A registry may send only the Unicode form of the name.
   get name() {
-    return toText(this.domain.ldhName).toLowerCase();
+    return (
+      toText(this.domain.ldhName).toLowerCase() ||
+      toText(this.domain.unicodeName)
+    );
   }
 
   get registryId() {
