@@ -36,6 +36,7 @@ export const GET = withEvlog(async (request: Request) => {
 
   let data: Awaited<ReturnType<typeof getIpDetails>>;
   let reverse: string[];
+
   try {
     [data, reverse] = await Promise.all([getIpDetails(ip), lookupReverse(ip)]);
   } catch (error) {

@@ -84,6 +84,7 @@ describe('domain summary API', () => {
         status: 400,
         cache: 'no-store',
       });
+
       expect(whoisDomain).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
     },
@@ -107,6 +108,7 @@ describe('domain summary API', () => {
         sale: null,
       },
     });
+
     expect(whoisDomain).toHaveBeenCalledWith('example.com', expect.anything());
     expect(logger.error).not.toHaveBeenCalled();
   });
@@ -166,6 +168,7 @@ describe('domain summary API', () => {
     'reads %s, briefly cached, when RDAP is %s and the TLD has no WHOIS server',
     async (label, status) => {
       lookupRdap.mockResolvedValue({ status });
+
       whoisDomain.mockRejectedValue(
         new Error('TLD for "example.tools" not supported'),
       );
@@ -186,6 +189,7 @@ describe('domain summary API', () => {
     whoisDomain.mockResolvedValue({
       'whois.verisign-grs.com': { __raw: 'No match for "EXAMPLE.COM".' },
     });
+
     serveListings({ 'example.com': ['v=FORSALE1;fval=EUR2500'] });
 
     expect(await requestSummary('example.com')).toEqual({
@@ -202,6 +206,7 @@ describe('domain summary API', () => {
       cache: 'public, max-age=60, s-maxage=60',
       tiles: { registrar: 'Example Registrar, Inc.', sale: null },
     });
+
     expect(logger.set).toHaveBeenCalledWith({ event: 'sale_lookup_failed' });
     expect(logger.error).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
   });
@@ -224,7 +229,7 @@ describe('domain summary API', () => {
     },
   );
 
-  it('formats each advertised price, sorted by currency', async () => {
+  it('formats each advertised price', async () => {
     serveListings({
       'example.com': ['v=FORSALE1;fval=USD195000', 'v=FORSALE1;fval=EUR2500'],
     });
@@ -242,7 +247,7 @@ describe('domain summary API', () => {
     [['tel:+4930', 'mailto:seller@example.com'], 'mailto:seller@example.com'],
     [['tel:+4930'], null],
   ])(
-    'links the most preferred listing that is not a phone number, out of %j',
+    'links an https website before an email address, never a phone number, out of %j',
     async (links, link) => {
       serveListings({
         'example.com': links.map((link) => `v=FORSALE1;furi=${link}`),

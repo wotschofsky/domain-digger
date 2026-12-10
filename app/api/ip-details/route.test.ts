@@ -25,7 +25,7 @@ describe('GET /api/ip-details', () => {
     vi.clearAllMocks();
   });
 
-  it('returns the provider details together with the reverse DNS names', async () => {
+  it('returns the provider’s city together with the reverse DNS names', async () => {
     getIpDetails.mockResolvedValue({
       city: 'Amsterdam',
       country: 'Netherlands',
@@ -37,6 +37,7 @@ describe('GET /api/ip-details', () => {
     const response = await call('8.8.8.8');
 
     expect(response.status).toBe(200);
+
     await expect(response.json()).resolves.toMatchObject({
       city: 'Amsterdam',
       reverse: ['example.com'],
@@ -56,6 +57,7 @@ describe('GET /api/ip-details', () => {
     const response = await call('192.168.1.1');
 
     expect(response.status).toBe(422);
+
     await expect(response.json()).resolves.toMatchObject({
       title: "Couldn't look up this IP address",
       description: expect.stringContaining('private range'),
@@ -78,7 +80,7 @@ describe('GET /api/ip-details', () => {
     expect(response.status).toBe(503);
   });
 
-  it('rejects an invalid address with 400 before any lookup', async () => {
+  it('rejects an invalid address with 400 before the provider lookup', async () => {
     const response = await call('not-an-ip');
 
     expect(response.status).toBe(400);

@@ -24,6 +24,7 @@ const createRequest = (
 
   if (origin !== null) request.headers.set('origin', origin);
   if (referer !== undefined) request.headers.set('referer', referer);
+
   if (contentType !== undefined)
     request.headers.set('content-type', contentType);
 
@@ -59,6 +60,7 @@ describe('client log ingestion', () => {
 
     expect(response.status).toBe(204);
     expect(logger.setLevel).toHaveBeenCalledWith('error');
+
     expect(logger.set).toHaveBeenCalledWith({
       source: 'client',
       clientLog: {
@@ -140,10 +142,12 @@ describe('client log ingestion', () => {
     );
 
     expect(response.status).toBe(400);
+
     expect(logger.warn).toHaveBeenCalledWith(
       'Rejected an invalid client log',
       expect.objectContaining({ source: 'client' }),
     );
+
     expect(logger.set).not.toHaveBeenCalled();
   });
 
@@ -151,13 +155,14 @@ describe('client log ingestion', () => {
     const response = await POST(createRequest('{'));
 
     expect(response.status).toBe(400);
+
     expect(logger.warn).toHaveBeenCalledWith(
       'Rejected an invalid client log',
       expect.objectContaining({ source: 'client' }),
     );
   });
 
-  it('rejects a declared content length over the limit before reading the body', async () => {
+  it('rejects a declared content length over the limit without reading the body as text', async () => {
     const request = createRequest(
       JSON.stringify({
         level: 'info',
@@ -190,9 +195,11 @@ describe('client log ingestion', () => {
     const response = await POST(request);
 
     expect(body.length).toBeLessThan(100 * 1024);
+
     expect(new TextEncoder().encode(body).byteLength).toBeGreaterThan(
       100 * 1024,
     );
+
     expect(response.status).toBe(413);
     expect(logger.set).not.toHaveBeenCalled();
   });
