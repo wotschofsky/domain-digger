@@ -17,17 +17,19 @@ describe('BotID trial', () => {
     // A failed check must not inflate the bot share the trial measures
     ['a server error with a JSON body', '{"message":"failed"}', 500, 'error'],
     ['a non-JSON response', '<html>challenge</html>', 403, 'error'],
-  ])('reports %s as %s', async (_, body, status, result) => {
-    respond(body, status);
-    const reportEvent = vi.fn();
+  ])(
+    'reports %s as %s without turning a bounce into an engaged visit',
+    async (_, body, status, result) => {
+      respond(body, status);
+      const reportEvent = vi.fn();
 
-    await reportBotIdVerdict(reportEvent);
+      await reportBotIdVerdict(reportEvent);
 
-    // Non-interactive, so the event doesn't turn bounces into engaged visits
-    expect(reportEvent).toHaveBeenCalledWith(
-      'BotID: Check',
-      { result },
-      { interactive: false },
-    );
-  });
+      expect(reportEvent).toHaveBeenCalledWith(
+        'BotID: Check',
+        { result },
+        { interactive: false },
+      );
+    },
+  );
 });

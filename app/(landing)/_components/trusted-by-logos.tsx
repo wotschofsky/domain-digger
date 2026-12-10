@@ -5,14 +5,14 @@ type TrustedByLogoProps = {
   subpage?: string;
 };
 
-const formatHref = (domain: string, subpage?: string) => {
+const LOOKUP_HREF = (domain: string, subpage?: string) => {
   const suffix = subpage ? `/${subpage}` : '';
   return `/lookup/${domain}${suffix}`;
 };
 
 export const TrustedByLogos: FC<TrustedByLogoProps> = ({ subpage }) => (
   <div className="flex flex-wrap justify-center gap-8 **:h-6 **:w-auto">
-    <Link href={formatHref('cloudflare.com', subpage)}>
+    <Link href={LOOKUP_HREF('cloudflare.com', subpage)}>
       <span className="sr-only">Cloudflare</span>
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -38,7 +38,7 @@ export const TrustedByLogos: FC<TrustedByLogoProps> = ({ subpage }) => (
       </svg>
     </Link>
 
-    <Link href={formatHref('atlassian.com', subpage)}>
+    <Link href={LOOKUP_HREF('atlassian.com', subpage)}>
       <span className="sr-only">Atlassian</span>
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -58,7 +58,7 @@ export const TrustedByLogos: FC<TrustedByLogoProps> = ({ subpage }) => (
       </svg>
     </Link>
 
-    <Link href={formatHref('heroku.com', subpage)}>
+    <Link href={LOOKUP_HREF('heroku.com', subpage)}>
       <span className="sr-only">Heroku</span>
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -74,7 +74,7 @@ export const TrustedByLogos: FC<TrustedByLogoProps> = ({ subpage }) => (
       </svg>
     </Link>
 
-    <Link href={formatHref('webflow.com', subpage)}>
+    <Link href={LOOKUP_HREF('webflow.com', subpage)}>
       <span className="sr-only">Webflow</span>
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -126,7 +126,7 @@ export const TrustedByLogos: FC<TrustedByLogoProps> = ({ subpage }) => (
       </svg>
     </Link>
 
-    <Link href={formatHref('sap.com', subpage)}>
+    <Link href={LOOKUP_HREF('sap.com', subpage)}>
       <span className="sr-only">SAP</span>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2500 1223">
         <path

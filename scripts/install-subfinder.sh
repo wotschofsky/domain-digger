@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Unix-only — Vercel deploys to Linux and macOS covers local dev. Windows
-# contributors should run via WSL or point SUBFINDER_BIN at a system install.
+# Unix only: Vercel deploys to Linux and macOS covers local dev. Windows needs
+# WSL or SUBFINDER_BIN pointing at a system install.
 # SHA-256 values come from subfinder's published checksums.txt and MUST be
 # refreshed alongside VERSION.
 set -euo pipefail

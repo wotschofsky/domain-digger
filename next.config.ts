@@ -5,7 +5,7 @@ import { getSponsorImageRemotePatterns } from './lib/sponsors';
 const nextConfig = async (): Promise<NextConfig> => ({
   cacheComponents: true,
   env: {
-    // A stale browser bundle reports its own deployment, not the one ingesting the log.
+    // A stale bundle reports its own deployment, not the one ingesting the log.
     NEXT_PUBLIC_DEPLOYMENT_COMMIT: process.env.VERCEL_GIT_COMMIT_SHA ?? 'local',
     NEXT_PUBLIC_DEPLOYMENT_ID: process.env.VERCEL_DEPLOYMENT_ID ?? 'local',
   },
@@ -65,8 +65,8 @@ const nextConfig = async (): Promise<NextConfig> => ({
     },
   },
   outputFileTracingIncludes: {
-    // Tracing keys are picomatch globs — escape the dynamic-segment brackets
-    // so they're matched literally instead of as a character class.
+    // Tracing keys are picomatch globs: unescaped, the dynamic-segment brackets
+    // would match as a character class instead of literally.
     '/lookup/\\[domain\\]/subdomains': ['./bin/subfinder'],
   },
 });

@@ -9,8 +9,7 @@ export const contentType = 'image/png';
 const fetchArrayBuffer = async (url: string | URL) =>
   fetch(url).then((res) => res.arrayBuffer());
 
-// Cached so the image still prerenders; uncached fetches would render it on
-// every request
+// Cached so the image prerenders; uncached fetches would render it per request
 const getAssets = async () => {
   'use cache';
   cacheLife('max');
@@ -28,7 +27,7 @@ const getAssets = async () => {
   return { interRegularFont, interBoldFont, globeImage };
 };
 
-export const handler = async () => {
+export const renderOpenGraphImage = async () => {
   const { interRegularFont, interBoldFont, globeImage } = await getAssets();
 
   return new ImageResponse(
@@ -196,4 +195,4 @@ export const handler = async () => {
   );
 };
 
-export default handler;
+export default renderOpenGraphImage;

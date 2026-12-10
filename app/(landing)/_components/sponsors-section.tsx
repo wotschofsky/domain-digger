@@ -20,6 +20,7 @@ const getCachedSponsors = async () => {
   // Daily like the old route revalidate. Expire stays at the default (never),
   // unlike the days profile's 1 week
   cacheLife({ revalidate: 60 * 60 * 24 });
+
   return getAllSponsors();
 };
 

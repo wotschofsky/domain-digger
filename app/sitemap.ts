@@ -30,8 +30,7 @@ const getProgrammaticPaths = async () => {
   return resultsPaths;
 };
 
-// Cached so the sitemap is still prerendered instead of querying BigQuery on
-// every request
+// Cached so the sitemap prerenders instead of querying BigQuery per request
 const sitemap = async (): Promise<MetadataRoute.Sitemap> => {
   'use cache';
   cacheLife('max');

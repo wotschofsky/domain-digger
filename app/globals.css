@@ -66,12 +66,9 @@
 }
 
 /*
-  The default border color has changed to `currentColor` in Tailwind CSS v4,
-  so we've added these compatibility styles to make sure everything still
-  looks the same as it did with Tailwind CSS v3.
-
-  If we ever want to remove these styles, we need to add an explicit border
-  color utility to any element that depends on these defaults.
+  Tailwind CSS v4 changed the default border color to `currentColor`; this
+  keeps the v3 look. Removing it needs an explicit border color utility on
+  every element that depends on the default.
 */
 @layer base {
   *,
@@ -155,10 +152,10 @@
 }
 
 /*
-  View transitions for the lookup results (see app/lookup/[domain]/layout.tsx).
-  Only the results card animates; the rest of the page swaps instantly.
-  Keeping the root out of the transition leaves the page live, and letting
-  clicks through the overlay keeps it clickable (e.g. the next tab) mid-animation.
+  Lookup results view transitions (app/lookup/[domain]/layout.tsx): only the
+  results card animates; the rest of the page swaps instantly. The root stays
+  out of the transition so the page stays live, and clicks pass through the
+  overlay so it stays clickable (e.g. the next tab) mid-animation.
 */
 :root {
   view-transition-name: none;
