@@ -1,5 +1,6 @@
 import type { FC, ReactNode } from 'react';
 
+import { SearchScope } from './_components/search-scope';
 import { SourceSelector } from './_components/source-selector';
 
 type WhoisResultsLayoutProps = {
@@ -9,7 +10,7 @@ type WhoisResultsLayoutProps = {
 const WhoisResultsLayout: FC<WhoisResultsLayoutProps> = ({ children }) => (
   <>
     <SourceSelector />
-    {children}
+    <SearchScope>{children}</SearchScope>
   </>
 );
 
