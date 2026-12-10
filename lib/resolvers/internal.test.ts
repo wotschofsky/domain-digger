@@ -19,7 +19,7 @@ describe('InternalDoHResolver', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('should successfully resolve DNS records', async () => {
+  it("asks the region's route with the shared secret and returns its answer", async () => {
     const resolver = new InternalDoHResolver('cdg', 'google');
     const summary: ResolverResponse = {
       records: [
@@ -30,6 +30,7 @@ describe('InternalDoHResolver', () => {
     fetchMock.mockResolvedValue(Response.json({ A: summary }));
 
     const result = await resolver.resolveRecordType('example.com', 'A');
+
     expect(result).toEqual(summary);
     expect(fetch).toHaveBeenCalledWith(
       new URL(
@@ -44,7 +45,7 @@ describe('InternalDoHResolver', () => {
     );
   });
 
-  it('should throw an error on failed DNS resolution', async () => {
+  it("reads an HTTP error without a payload as the region's resolver being unavailable", async () => {
     const resolver = new InternalDoHResolver('lhr', 'alibaba');
     fetchMock.mockResolvedValue(
       new Response(null, {
@@ -58,7 +59,7 @@ describe('InternalDoHResolver', () => {
     ).rejects.toThrow(/DNS resolver \(lhr\)/);
   });
 
-  it('should handle multiple DNS record types', async () => {
+  it('asks for every type in one request', async () => {
     const resolver = new InternalDoHResolver('hkg', 'cloudflare');
     const mockRecords: ResolverMultiResponse = {
       A: {
@@ -78,6 +79,7 @@ describe('InternalDoHResolver', () => {
       'A',
       'AAAA',
     ]);
+
     expect(records).toEqual(mockRecords);
     expect(fetch).toHaveBeenCalledWith(
       new URL(

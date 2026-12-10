@@ -18,11 +18,11 @@ import { retry } from '@/lib/utils';
 
 import { UserFacingError } from '../user-facing-error';
 import {
-  canonicalDnsName,
   DnsResolver,
   type RawRecord,
   type RecordType,
   type ResolverResponse,
+  toCanonicalDnsName,
 } from './base';
 import { isPublicIp } from './ip-filter';
 import { WalkContext } from './walk-context';
@@ -91,11 +91,11 @@ const probesZone = (
   if (recordType === 'DS') return false;
   // ICANN suffixes only: a private one (github.io, ...) is often served
   // directly by its owner's servers rather than referred onward.
-  const registrable = getDomain(canonicalDnsName(domain), {
+  const registrable = getDomain(toCanonicalDnsName(domain), {
     allowPrivateDomains: false,
     validateHostname: false,
   });
-  const cut = canonicalDnsName(zone);
+  const cut = toCanonicalDnsName(zone);
   return registrable !== null && (!cut || registrable.endsWith(`.${cut}`));
 };
 
@@ -124,7 +124,7 @@ const classifyCandidateResponse = (
   // flag_aa only exists on decoded packets; encode-side Packet lacks it.
   if ((packet as DecodedPacket).flag_aa) return { kind: 'usable' };
   const ownsAnswer = packet.answers?.some(
-    (answer) => canonicalDnsName(answer.name) === wantName,
+    (answer) => toCanonicalDnsName(answer.name) === wantName,
   );
   if (ownsAnswer) return { kind: 'deferred' };
   const hasReferral = [
@@ -133,7 +133,7 @@ const classifyCandidateResponse = (
   ].some(
     (record) =>
       record.type === 'NS' &&
-      isInBailiwick(wantName, canonicalDnsName(record.name)),
+      isInBailiwick(wantName, toCanonicalDnsName(record.name)),
   );
   return hasReferral ? { kind: 'usable' } : { kind: 'lame' };
 };
@@ -145,7 +145,7 @@ const classifyCandidateResponse = (
 // asked.
 const answersEveryType = (packet: Packet, wantName: string): boolean => {
   const ownsAnswer = packet.answers?.some(
-    (answer) => canonicalDnsName(answer.name) === wantName,
+    (answer) => toCanonicalDnsName(answer.name) === wantName,
   );
   if (ownsAnswer) return false;
   if ((packet as DecodedPacket).flag_aa) return packet.rcode === 'NXDOMAIN';
@@ -239,7 +239,7 @@ export const isMatchingDnsResponse = (
       packet.questions?.some(
         (question) =>
           question.type === recordType &&
-          canonicalDnsName(question.name) === canonicalDnsName(domain),
+          toCanonicalDnsName(question.name) === toCanonicalDnsName(domain),
       ),
     ));
 
@@ -662,8 +662,8 @@ export class AuthoritativeResolver extends DnsResolver {
   // release and replace act only while the entry is still the one this
   // referral wrote, so it never drops or overwrites another walk's.
   private cacheDelegation(zoneCut: string, domain: string, ips: string[]) {
-    const zone = canonicalDnsName(zoneCut);
-    const name = canonicalDnsName(domain);
+    const zone = toCanonicalDnsName(zoneCut);
+    const name = toCanonicalDnsName(domain);
     if (
       !this.delegationCache.has(zone) &&
       (name === zone || name.endsWith(`.${zone}`))
@@ -687,7 +687,7 @@ export class AuthoritativeResolver extends DnsResolver {
     domain: string,
     recordType: RecordType,
   ): { zone: string; ips: string[]; evict: () => void } | undefined {
-    const labels = canonicalDnsName(domain).split('.').filter(Boolean);
+    const labels = toCanonicalDnsName(domain).split('.').filter(Boolean);
     // DS records live in the parent zone: a child's own servers answer a DS
     // query for their apex with NODATA, which would falsely read as "no DS".
     // Skip the exact-name entry and start at the parent.
@@ -725,7 +725,7 @@ export class AuthoritativeResolver extends DnsResolver {
         `${recordType} ${domain} -> starting at cached delegation ${cached.zone}: ${cached.ips.join(', ')}`,
       ];
     }
-    const wantName = canonicalDnsName(domain);
+    const wantName = toCanonicalDnsName(domain);
     const probeType =
       walk.probes && probesZone(domain, recordType, zone)
         ? PROBE_TYPE
@@ -864,12 +864,12 @@ export class AuthoritativeResolver extends DnsResolver {
         // e.g. NS at a provider that dropped the zone) still has an answer:
         // the delegation this parent handed out, adopted only if the whole
         // walk fails.
-        const cut = canonicalDnsName(zone);
+        const cut = toCanonicalDnsName(zone);
         if (recordType === 'NS' && (!cut || wantName.endsWith(`.${cut}`))) {
           const delegation = result.packet.authorities?.filter(
             (answer): answer is RawAnswer =>
               answer.type === 'NS' &&
-              canonicalDnsName(answer.name) === wantName,
+              toCanonicalDnsName(answer.name) === wantName,
           );
           if (delegation?.length)
             walk.offerFallback({
@@ -1012,12 +1012,12 @@ export class AuthoritativeResolver extends DnsResolver {
     // a signed RRset as unsigned.
     if (
       packet.answers?.some(
-        (answer) => canonicalDnsName(answer.name) === wantName,
+        (answer) => toCanonicalDnsName(answer.name) === wantName,
       )
     ) {
       const filteredAnswers = packet.answers.filter(
         (answer) =>
-          canonicalDnsName(answer.name) === wantName &&
+          toCanonicalDnsName(answer.name) === wantName &&
           answer.type === recordType,
       ) as RawAnswer[];
 
@@ -1025,7 +1025,7 @@ export class AuthoritativeResolver extends DnsResolver {
         .filter(
           (answer): answer is Extract<Answer, { type: 'RRSIG' }> =>
             answer.type === 'RRSIG' &&
-            canonicalDnsName(answer.name) === wantName &&
+            toCanonicalDnsName(answer.name) === wantName &&
             answer.data.typeCovered === recordType,
         )
         .map((sig) => sig.data);
@@ -1054,8 +1054,8 @@ export class AuthoritativeResolver extends DnsResolver {
     // followed, or rejected as a loop so that a sibling is tried; without NS
     // the walk ends empty all the same.
     const soa = packet.authorities?.find((answer) => answer.type === 'SOA');
-    const soaZone = soa && canonicalDnsName(soa.name);
-    const cut = canonicalDnsName(zone);
+    const soaZone = soa && toCanonicalDnsName(soa.name);
+    const cut = toCanonicalDnsName(zone);
     if (
       (packet as DecodedPacket).flag_aa &&
       (soaZone === undefined
@@ -1080,12 +1080,12 @@ export class AuthoritativeResolver extends DnsResolver {
     const nsRedirects = redirects.filter(
       (answer): answer is StringAnswer =>
         answer.type === 'NS' &&
-        isInBailiwick(wantName, canonicalDnsName(answer.name)),
+        isInBailiwick(wantName, toCanonicalDnsName(answer.name)),
     );
 
     if (nsRedirects.length) {
-      const currentZone = canonicalDnsName(zone);
-      const nextZone = canonicalDnsName(nsRedirects[0].name);
+      const currentZone = toCanonicalDnsName(zone);
+      const nextZone = toCanonicalDnsName(nsRedirects[0].name);
       // A referral must advance down the tree. Repeating a zone cut (even
       // with different servers) or walking upward cannot resolve the query.
       if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
@@ -1102,12 +1102,12 @@ export class AuthoritativeResolver extends DnsResolver {
       // is the real SSRF boundary here; an attacker who could inject glue
       // already controls the zone whose resolution it would steer.
       const delegatedNsNames = new Set(
-        nsRedirects.map((r) => canonicalDnsName(r.data)),
+        nsRedirects.map((r) => toCanonicalDnsName(r.data)),
       );
       const aRedirects = redirects.filter(
         (redirect): redirect is StringAnswer =>
           redirect.type === 'A' &&
-          delegatedNsNames.has(canonicalDnsName(redirect.name)) &&
+          delegatedNsNames.has(toCanonicalDnsName(redirect.name)) &&
           isPublicIp(redirect.data),
       );
       if (aRedirects.length) {
@@ -1164,17 +1164,17 @@ export class AuthoritativeResolver extends DnsResolver {
           // Grouped once per name: the referral can repeat thousands of
           // glue records.
           const spent = new Set(
-            [...Map.groupBy(aRedirects, (r) => canonicalDnsName(r.name))]
+            [...Map.groupBy(aRedirects, (r) => toCanonicalDnsName(r.name))]
               .filter(([, glue]) => glue.every((r) => sent.includes(r.data)))
               .map(([name]) => name),
           );
           const isSpent = (ns: StringAnswer) =>
-            spent.has(canonicalDnsName(ns.data));
+            spent.has(toCanonicalDnsName(ns.data));
           const fallbackNs = nsRedirects
             .filter(
               (ns) =>
-                canonicalDnsName(ns.name) === nextZone &&
-                !isInBailiwick(canonicalDnsName(ns.data), nextZone),
+                toCanonicalDnsName(ns.name) === nextZone &&
+                !isInBailiwick(toCanonicalDnsName(ns.data), nextZone),
             )
             .sort((a, b) => Number(isSpent(a)) - Number(isSpent(b)));
           // Drop this referral's own entry so the fallback can replace it.
@@ -1237,7 +1237,7 @@ export class AuthoritativeResolver extends DnsResolver {
     trace: string[];
     walk: Walk;
   }): Promise<WalkResult> {
-    const zone = canonicalDnsName(nsRedirects[0].name);
+    const zone = toCanonicalDnsName(nsRedirects[0].name);
     const subTrace: string[] = [];
     // Resolve the candidate NS hostnames concurrently and proceed with
     // the first usable result: done serially (or awaited jointly), a

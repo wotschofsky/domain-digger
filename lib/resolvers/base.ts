@@ -10,7 +10,7 @@ import { serializeError } from '@/lib/utils';
 export type RecordType = (typeof ALL_RECORD_TYPES)[number];
 
 // Case-insensitive, trailing-dot-free form for comparing DNS names.
-export const canonicalDnsName = (name: string): string =>
+export const toCanonicalDnsName = (name: string): string =>
   name.replace(/\.$/, '').toLowerCase();
 
 export type RawRecord = {
@@ -55,11 +55,14 @@ export abstract class DnsResolver {
     const results = await Promise.allSettled(
       types.map((type) => this.resolveRecordType(domain, type)),
     );
+
     const firstFailure = results.find((result) => result.status === 'rejected');
+
     const hasRecords = results.some(
       (result) =>
         result.status === 'fulfilled' && result.value.records.length > 0,
     );
+
     // Empty successful types must not turn an entirely unusable lookup into
     // a misleading "no records" page (e.g. a broken DNSSEC chain or Route 53
     // delegation).
@@ -71,8 +74,10 @@ export abstract class DnsResolver {
         response[types[index]] = result.value;
         continue;
       }
+
       const { reason } = result;
       const expected = reason instanceof UserFacingError;
+
       // Not rethrown, so onRequestError never sees it. Expected failures
       // (e.g. a refused PTR) only warn, so error alerts stay reserved for
       // bugs.
@@ -82,9 +87,11 @@ export abstract class DnsResolver {
         recordType: types[index],
         error: serializeError(reason),
       });
+
       const error = expected ? reason.payload : FALLBACK_LOOKUP_ERROR;
       response[types[index]] = { records: [], trace: [], error };
     }
+
     return response;
   }
 }

@@ -1,4 +1,4 @@
-import { canonicalDnsName, type RecordType } from './base';
+import { type RecordType, toCanonicalDnsName } from './base';
 
 const MAX_RECURSION_DEPTH = 20;
 // Caps distinct requests (name, type, nameserver) for one walk -- reusing
@@ -25,7 +25,7 @@ const requestKey = (
   domain: string,
   recordType: RecordType,
   nameserver: string,
-) => `${canonicalDnsName(domain)} ${recordType} ${nameserver}`;
+) => `${toCanonicalDnsName(domain)} ${recordType} ${nameserver}`;
 
 type SharedState<Response, Result> = {
   deadlineAt: number;
@@ -202,7 +202,7 @@ export class WalkContext<Response, Result> {
   // servers it goes through, so it is stopped once rather than once per
   // server ordering.
   resolvingNs(name: string): WalkContext<Response, Result> {
-    const key = `NS ${canonicalDnsName(name)}`;
+    const key = `NS ${toCanonicalDnsName(name)}`;
     if (this.ancestors.has(key)) {
       throw new Error(`circular NS dependency (${name})`);
     }

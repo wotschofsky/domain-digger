@@ -36,7 +36,7 @@ describe('BaseDoHResolver', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('should correctly resolve records from DoH response', async () => {
+  it('reads answers of the asked type as records, fetched uncached', async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(mockDoHResponse([{ type: 1 }])),
@@ -63,7 +63,7 @@ describe('BaseDoHResolver', () => {
     );
   });
 
-  it('should handle empty answers by returning an empty array', async () => {
+  it('reads an empty answer section as no records', async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(mockDoHResponse([])),
@@ -79,7 +79,7 @@ describe('BaseDoHResolver', () => {
     });
   });
 
-  it('should throw a user-facing error for bad HTTP responses', async () => {
+  it('fails the lookup with a user-facing error on an HTTP error', async () => {
     fetchMock.mockResolvedValue({
       ok: false,
       status: 500,
@@ -100,15 +100,19 @@ describe('BaseDoHResolver', () => {
       { name: 'alias.example', type: 16, TTL: 300, data: '"some TXT"' },
       { name: 'alias.example', type: 65000, TTL: 300, data: 'unknown type' },
     ];
+
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({ Status: 0, Answer: answers }),
       url: 'https://cloudflare-dns.com/dns-query',
     });
+
     const resolver = new TestDoHResolver();
+
     expect(
       (await resolver.resolveAnswers('example.com', 'TXT')).answers,
     ).toEqual(answers);
+
     expect(
       (await resolver.resolveRecordType('example.com', 'TXT')).records,
     ).toEqual([
@@ -117,14 +121,16 @@ describe('BaseDoHResolver', () => {
   });
 
   it.each([{ Status: 0 }, { Status: 3 }])(
-    'treats %j as an empty answer',
+    'reads %j as an empty answer, not a failure',
     async (body) => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => body,
         url: 'https://cloudflare-dns.com/dns-query',
       });
+
       const resolver = new TestDoHResolver();
+
       expect(await resolver.resolveRecordType('example.com', 'TXT')).toEqual({
         records: [],
         trace: ['HTTPS GET https://cloudflare-dns.com/dns-query -> no answer'],
@@ -144,12 +150,15 @@ describe('BaseDoHResolver', () => {
       }),
       url: 'https://cloudflare-dns.com/dns-query',
     });
+
     const resolver = new TestDoHResolver();
     const result = await resolver.resolveAnswers('example.com', 'CNAME');
+
     expect(result.rcode).toBe(3);
     expect(result.answers).toEqual([
       { name: 'example.com', type: 5, TTL: 300, data: 'missing.example.' },
     ]);
+
     expect(
       (await resolver.resolveRecordType('example.com', 'CNAME')).records,
     ).toEqual([
@@ -187,10 +196,13 @@ describe('BaseDoHResolver', () => {
       json: async () => body,
       url: 'https://cloudflare-dns.com/dns-query',
     });
+
     const resolver = new TestDoHResolver();
+
     await expect(
       resolver.resolveAnswers('example.com', 'TXT'),
     ).rejects.toThrow();
+
     await expect(
       resolver.resolveRecordType('example.com', 'TXT'),
     ).rejects.toThrow();
@@ -205,11 +217,14 @@ describe('BaseDoHResolver', () => {
           : mockDoHResponse([{ type: 1 }]),
       url: url.href,
     }));
+
     const resolver = new TestDoHResolver();
+
     const results = await resolver.resolveRecordTypes('example.com', [
       'A',
       'TXT',
     ]);
+
     expect(results.A.records).toHaveLength(1);
     expect(results.TXT).toEqual({
       records: [],
@@ -226,10 +241,13 @@ describe('BaseDoHResolver', () => {
         json: async () => body,
         url: 'https://dns.google/resolve?name=example.com&type=RRSIG',
       });
+
       const resolver = new TestDoHResolver();
       const result = await resolver.resolveRecordType('example.com', 'RRSIG');
+
       expect(result.records).toEqual([]);
       expect(result.error).toBeUndefined();
+
       expect(result.trace).toEqual([
         expect.stringMatching(/type=RRSIG -> (DNS status 2|Truncated)/),
       ]);
@@ -243,7 +261,9 @@ describe('BaseDoHResolver', () => {
       statusText: 'Service Unavailable',
       url: 'https://dns.google/resolve',
     });
+
     const resolver = new TestDoHResolver();
+
     await expect(
       resolver.resolveRecordType('example.com', 'RRSIG'),
     ).rejects.toThrow();
@@ -255,7 +275,9 @@ describe('BaseDoHResolver', () => {
       json: async () => ({ Status: 2 }),
       url: 'https://dns.google/resolve',
     });
+
     const resolver = new TestDoHResolver();
+
     await expect(
       resolver.resolveRecordTypes('example.com', ['A', 'RRSIG']),
     ).rejects.toMatchObject({ payload: INCOMPLETE_LOOKUP_ERROR });
@@ -272,7 +294,9 @@ describe('BaseDoHResolver', () => {
       statusText: 'Failure',
       url: 'https://cloudflare-dns.com/dns-query',
     });
+
     const resolver = new TestDoHResolver();
+
     await expect(
       resolver.resolveRecordType('example.com', 'TXT'),
     ).rejects.toMatchObject({
@@ -281,9 +305,10 @@ describe('BaseDoHResolver', () => {
     });
   });
 
-  it('propagates transport failures', async () => {
+  it('rejects with the transport failure itself, such as an abort', async () => {
     fetchMock.mockRejectedValue(new DOMException('Cancelled', 'AbortError'));
     const resolver = new TestDoHResolver();
+
     await expect(resolver.resolveAnswers('example.com', 'TXT')).rejects.toThrow(
       'Cancelled',
     );

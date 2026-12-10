@@ -70,6 +70,7 @@ export abstract class BaseDoHResolver extends DnsResolver {
       cache: 'no-store',
       signal: this.options.signal,
     });
+
     if (!response.ok) {
       const retryable = response.status === 429 || response.status >= 500;
       throw new UserFacingError(
@@ -86,7 +87,9 @@ export abstract class BaseDoHResolver extends DnsResolver {
         },
       );
     }
+
     const results = responseSchema.parse(await response.json());
+
     const failure = results.TC
       ? 'Truncated DNS response'
       : [0, 3].includes(results.Status)
@@ -94,6 +97,7 @@ export abstract class BaseDoHResolver extends DnsResolver {
         : `DNS status ${results.Status}`;
 
     const answers = failure ? undefined : results.Answer;
+
     return {
       answers: answers ?? [],
       rcode: results.Status,
@@ -121,6 +125,7 @@ export abstract class BaseDoHResolver extends DnsResolver {
         cause: new Error(failure),
       });
     }
+
     return response;
   }
 

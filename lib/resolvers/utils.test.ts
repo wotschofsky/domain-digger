@@ -7,36 +7,36 @@ import { InternalDoHResolver } from './internal';
 import { getResolverFromName } from './utils';
 
 describe('getResolverFromName', () => {
-  it('should return an instance of CloudflareDoHResolver when resolver name is "cloudflare" and location is undefined', () => {
+  it('picks the Cloudflare DoH resolver for "cloudflare" without a location', () => {
     const resolver = getResolverFromName('cloudflare', undefined);
     expect(resolver).toBeInstanceOf(CloudflareDoHResolver);
   });
 
-  it('should return an instance of GoogleDoHResolver when resolver name is "google" and location is undefined', () => {
+  it('picks the Google DoH resolver for "google" without a location', () => {
     const resolver = getResolverFromName('google', undefined);
     expect(resolver).toBeInstanceOf(GoogleDoHResolver);
   });
 
-  it('should return an instance of AuthoritativeResolver when resolver name is not recognized and location is undefined', () => {
+  it('falls back to the authoritative resolver for an unknown name without a location', () => {
     const resolver = getResolverFromName('unknown', undefined);
     expect(resolver).toBeInstanceOf(AuthoritativeResolver);
   });
 
-  it('should return an instance of InternalDoHResolver with type "cloudflare" when resolver name is "cloudflare" and location is defined', () => {
+  it('routes "cloudflare" with a location through the internal route of that region', () => {
     const resolver = getResolverFromName('cloudflare', 'sfo1');
     expect(resolver).toBeInstanceOf(InternalDoHResolver);
     expect(resolver).toHaveProperty('resolver', 'cloudflare');
     expect(resolver).toHaveProperty('location', 'sfo1');
   });
 
-  it('should return an instance of InternalDoHResolver with type "google" when resolver name is "google" and location is defined', () => {
+  it('routes "google" with a location through the internal route of that region', () => {
     const resolver = getResolverFromName('google', 'iad1');
     expect(resolver).toBeInstanceOf(InternalDoHResolver);
     expect(resolver).toHaveProperty('resolver', 'google');
     expect(resolver).toHaveProperty('location', 'iad1');
   });
 
-  it('should throw an error when an invalid resolver name is provided and location is defined', () => {
+  it('rejects an unknown name with a location instead of falling back', () => {
     expect(() => getResolverFromName('invalid', 'iad1')).toThrow(
       'Invalid resolver',
     );

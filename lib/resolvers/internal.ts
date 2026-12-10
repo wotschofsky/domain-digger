@@ -25,6 +25,7 @@ export class InternalDoHResolver extends DnsResolver {
         (env.VERCEL_URL && `https://${env.VERCEL_URL}`) ||
         'http://localhost:3000',
     );
+
     baseUrl.pathname = `/api/internal/resolve/${location}`;
     return baseUrl;
   }
@@ -63,9 +64,11 @@ export class InternalDoHResolver extends DnsResolver {
     url.searchParams.set('domain', domain);
 
     const response = await fetch(url, this.requestInit);
+
     if (!response.ok) {
       // The route answers a lookup where every type failed with its reason.
       const payload: unknown = await response.json().catch(() => null);
+
       if (isUserFacingErrorPayload(payload)) {
         throw new UserFacingError(payload, {
           cause: new Error(
@@ -73,6 +76,7 @@ export class InternalDoHResolver extends DnsResolver {
           ),
         });
       }
+
       throw new UserFacingError(
         {
           title: `DNS resolver (${this.location}) is unavailable`,
@@ -88,7 +92,6 @@ export class InternalDoHResolver extends DnsResolver {
     }
 
     const results = (await response.json()) as ResolverMultiResponse;
-
     return results;
   }
 }

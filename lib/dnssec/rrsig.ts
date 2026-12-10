@@ -1,6 +1,6 @@
 import type { DnskeyData, RrsigData } from 'dns-packet';
 
-import { canonicalDnsName, type RecordType } from '@/lib/resolvers/base';
+import { type RecordType, toCanonicalDnsName } from '@/lib/resolvers/base';
 
 import { verifyWithDnskey } from './algorithms';
 import { canSign, encodeSignedData, getKeyTag } from './wire';
@@ -37,14 +37,16 @@ type RrsetSignatureParams = {
 const MAX_VERIFICATIONS = 8;
 
 const countLabels = (name: string): number =>
-  canonicalDnsName(name).split('.').filter(Boolean).length;
+  toCanonicalDnsName(name).split('.').filter(Boolean).length;
 
 // The conditions that fail an RRSIG without running its signing algorithm.
 const findMetadataFailure = (
   rrsig: RrsigData,
   { ownerName, signerName, now }: RrsetSignatureParams,
 ): RrsigFailure | undefined => {
-  if (canonicalDnsName(rrsig.signersName) !== canonicalDnsName(signerName)) {
+  if (
+    toCanonicalDnsName(rrsig.signersName) !== toCanonicalDnsName(signerName)
+  ) {
     return 'invalid';
   }
 

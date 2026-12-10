@@ -29,18 +29,16 @@ blocked.addSubnet('fe80::', 10, 'ipv6'); // link-local
 blocked.addSubnet('ff00::', 8, 'ipv6'); // multicast
 
 /**
- * Returns true only for IP addresses that are public/routable on the Internet.
- * Rejects loopback, RFC1918 private, link-local, multicast, documentation,
- * unspecified, and other reserved ranges in both IPv4 and IPv6.
- *
- * Used to prevent attacker-controlled DNS referrals from forcing the
- * authoritative resolver to send DNS traffic to internal hosts.
+ * True only for a publicly routable IPv4 or IPv6 address, so an
+ * attacker-controlled DNS referral cannot make the authoritative resolver send
+ * DNS traffic to internal hosts.
  */
 export const isPublicIp = (ip: string): boolean => {
   const version = isIP(ip);
   if (!version) return false;
   if (version === 4) return !blocked.check(ip, 'ipv4');
-  // For IPv6, also apply IPv4 policy to catch IPv4-mapped addresses like
-  // ::ffff:10.0.0.1; BlockList.check coerces them to their IPv4 form.
+
+  // The IPv4 check catches IPv4-mapped addresses like ::ffff:10.0.0.1:
+  // BlockList.check coerces them to their IPv4 form.
   return !blocked.check(ip, 'ipv6') && !blocked.check(ip, 'ipv4');
 };

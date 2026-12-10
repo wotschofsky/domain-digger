@@ -36,6 +36,7 @@ describe.each([
 
   it('uses the provider endpoint and disables caching by default', async () => {
     await new Resolver().resolveRecordType('example.com', 'A');
+
     expect(fetchMock).toHaveBeenCalledWith(
       new URL(`${endpoint}?name=example.com&type=A`),
       {
@@ -51,6 +52,7 @@ describe.each([
     const controller = new AbortController();
     const resolver = new Resolver({ signal: controller.signal });
     await resolver.resolveAnswers('_service.example.com', 'TXT');
+
     expect(fetchMock.mock.calls[0][1]).toMatchObject({
       cache: 'no-store',
       signal: controller.signal,
@@ -62,7 +64,9 @@ describe.each([
       'example.com&name=other.example',
       'TXT',
     );
+
     const url = new URL(fetchMock.mock.calls[0][0]);
+
     expect(url.searchParams.getAll('name')).toEqual([
       'example.com&name=other.example',
     ]);

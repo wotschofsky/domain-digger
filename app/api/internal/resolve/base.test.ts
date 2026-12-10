@@ -6,7 +6,7 @@ import { INCOMPLETE_LOOKUP_ERROR } from '@/lib/resolvers/base-doh';
 import { InternalDoHResolver } from '@/lib/resolvers/internal';
 import { UserFacingError } from '@/lib/user-facing-error';
 
-import { handler } from './base';
+import { handleResolveRequest } from './base';
 
 vi.mock('@/env', () => ({
   env: { SITE_URL: 'https://example.com', INTERNAL_API_SECRET: 'secret' },
@@ -18,10 +18,10 @@ const upstream: Record<string, object> = {};
 describe('internal resolve route', () => {
   beforeEach(() => {
     vi.spyOn(log, 'warn').mockImplementation(() => {});
-    // Requests to the route reach its handler; the rest go to the DoH resolver.
+
     vi.stubGlobal('fetch', async (input: URL, init?: RequestInit) =>
       input.pathname.startsWith('/api/internal/resolve/')
-        ? handler(new Request(input, { headers: init?.headers }))
+        ? handleResolveRequest(new Request(input, { headers: init?.headers }))
         : Response.json(upstream[input.searchParams.get('type')!]),
     );
   });
@@ -73,12 +73,13 @@ describe('internal resolve route', () => {
     upstream.A = { Status: 2 };
     upstream.AAAA = { Status: 2 };
 
-    const response = await handler(
+    const response = await handleResolveRequest(
       new Request(
         'https://example.com/api/internal/resolve/fra?resolver=cloudflare&type=A&type=AAAA&domain=example.com',
         { headers: { Authorization: 'secret' } },
       ),
     );
+
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual(INCOMPLETE_LOOKUP_ERROR);
 
@@ -86,6 +87,7 @@ describe('internal resolve route', () => {
       'fra',
       'cloudflare',
     ).resolveRecordTypes('example.com', ['A', 'AAAA']);
+
     await expect(lookup).rejects.toBeInstanceOf(UserFacingError);
     await expect(lookup).rejects.toMatchObject({
       payload: INCOMPLETE_LOOKUP_ERROR,

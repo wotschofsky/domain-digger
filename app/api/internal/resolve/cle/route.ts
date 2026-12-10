@@ -1,5 +1,5 @@
-import { handler } from '../base';
+import { handleResolveRequest } from '../base';
 
 // Pinned to cle1 in vercel.json. Without that entry this route runs in the
 // project's default region and stops resolving from the location it promises.
-export const GET = handler;
+export const GET = handleResolveRequest;
