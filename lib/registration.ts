@@ -99,7 +99,7 @@ type RegistrationData =
 const NO_WHOIS_SERVER: UserFacingErrorPayload = {
   title: 'No WHOIS server for this TLD',
   description:
-    'IANA lists no WHOIS server for this TLD, so there is no WHOIS text to show. Set the source back to Auto to see what the registry publishes over RDAP.',
+    'IANA lists no WHOIS server for this TLD, so there is no WHOIS text to show. Set the source back to Auto to check whether the registry publishes the data over RDAP.',
   retryable: false,
 };
 
