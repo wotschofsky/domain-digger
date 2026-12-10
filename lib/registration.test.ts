@@ -158,7 +158,7 @@ describe('lookupRegistrationData', () => {
   });
 
   it.each(['unsupported', 'failed', 'rate-limited'])(
-    'shows the WHOIS text for the name as given when RDAP is %s',
+    'shows the WHOIS text for the whole name, not its base domain, when RDAP is %s',
     async (status) => {
       lookupRdap.mockResolvedValue({ status });
       lookupWhois.mockResolvedValue([
