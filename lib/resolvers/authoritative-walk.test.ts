@@ -9,7 +9,7 @@ import {
 } from './authoritative';
 import type { RecordType } from './base';
 
-const reply = (
+const buildReply = (
   name: string,
   type: RecordType,
   answers: Answer[] = [],
@@ -24,10 +24,16 @@ const reply = (
     rcode: 'NOERROR',
     flag_aa: true,
   }) as unknown as DecodedPacket;
+
 // Authoritative NODATA carrying the zone's SOA and NS (RFC 2308 type 1).
-const nodata = (name: string, type: RecordType, zone: string, host: string) =>
+const buildNodata = (
+  name: string,
+  type: RecordType,
+  zone: string,
+  host: string,
+) =>
   ({
-    ...reply(name, type),
+    ...buildReply(name, type),
     authorities: [
       {
         name: zone,
@@ -46,20 +52,22 @@ const nodata = (name: string, type: RecordType, zone: string, host: string) =>
       { name: zone, type: 'NS', ttl: 300, data: host },
     ],
   }) as DecodedPacket;
-const address = (name: string, data = '203.0.113.10'): Answer => ({
+
+const buildAddress = (name: string, data = '203.0.113.10'): Answer => ({
   name,
   type: 'A',
   ttl: 300,
   data,
 });
-const referral = (
+
+const buildReferral = (
   name: string,
   type: RecordType,
   zone: string,
   hosts: string[],
   ips: string[] = [],
 ): DecodedPacket => ({
-  ...reply(name, type),
+  ...buildReply(name, type),
   flag_aa: false,
   authorities: hosts.map((host) => ({
     name: zone,
@@ -67,31 +75,37 @@ const referral = (
     ttl: 300,
     data: host,
   })),
-  additionals: ips.map((ip, i) => address(hosts[i], ip)),
+  additionals: ips.map((ip, i) => buildAddress(hosts[i], ip)),
 });
 
 describe('AuthoritativeResolver walk bounds', () => {
-  it('can retry a transient transport failure in a new top-level walk', async () => {
+  it('does not carry a transient transport failure into the next top-level walk', async () => {
     let available = false;
+
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType }) => {
         if (!available) throw new Error('temporary transport failure');
-        return reply(domain, recordType, [address(domain)]);
+        return buildReply(domain, recordType, [buildAddress(domain)]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('example.com', 'A'),
     ).rejects.toBeInstanceOf(UserFacingError);
+
     available = true;
+
     await expect(
       resolver.resolveRecordType('example.com', 'A'),
     ).resolves.toMatchObject({
       records: [expect.objectContaining({ data: '203.0.113.10' })],
     });
+
     // Two attempts in the first walk, one in the second.
     expect(udpTransport).toHaveBeenCalledTimes(3);
   });
@@ -100,29 +114,34 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['ns1.example.net', 'ns2.example.net'],
             ['8.8.8.8', '9.9.9.9'],
           );
+
         if (nameserver === '8.8.8.8')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['ns1.example.net'],
             ['8.8.8.8'],
           );
-        return reply(domain, recordType, [address(domain)]);
+
+        return buildReply(domain, recordType, [buildAddress(domain)]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     const result = await resolver.resolveRecordType('www.example.com', 'A');
+
     expect(result.records[0].data).toBe('203.0.113.10');
     expect(result.trace.join('\n')).toMatch(/referral loop/i);
     expect(udpTransport).toHaveBeenCalledTimes(3);
@@ -132,52 +151,65 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         await new Promise((resolve) => setTimeout(resolve, 20));
+
         if (nameserver === '192.0.2.1') {
           if (domain.endsWith('.c.test'))
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'c.test',
               ['ns.c.test'],
               ['8.8.4.1'],
             );
+
           // a.test and b.test name each other's servers, without glue.
           if (domain.endsWith('.b.test'))
-            return referral(domain, recordType, 'b.test', [
+            return buildReferral(domain, recordType, 'b.test', [
               'ns1.a.test',
               'ns2.a.test',
             ]);
-          return referral(domain, recordType, 'a.test', [
+
+          return buildReferral(domain, recordType, 'a.test', [
             'ns1.b.test',
             'ns2.b.test',
             'h.deep.c.test',
           ]);
         }
+
         // The healthy NS needs more round trips than the cycle takes to warm.
         if (nameserver === '8.8.4.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'deep.c.test',
             ['ns.deep.c.test'],
             ['8.8.4.2'],
           );
+
         if (nameserver === '8.8.4.2')
-          return reply(domain, recordType, [address(domain, '8.8.8.8')]);
+          return buildReply(domain, recordType, [
+            buildAddress(domain, '8.8.8.8'),
+          ]);
+
         if (nameserver === '9.9.9.9')
-          return reply(domain, recordType, [address(domain, '8.8.8.8')]);
-        return reply(domain, recordType, [
-          address(
+          return buildReply(domain, recordType, [
+            buildAddress(domain, '8.8.8.8'),
+          ]);
+
+        return buildReply(domain, recordType, [
+          buildAddress(
             domain,
             domain.startsWith('www.') ? '203.0.113.10' : '9.9.9.9',
           ),
         ]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.a.test', 'A'),
     ).resolves.toMatchObject({
@@ -187,38 +219,45 @@ describe('AuthoritativeResolver walk bounds', () => {
 
   it('stops a circular glueless dependency reached through several roots', async () => {
     const roots = ['192.0.2.1', '192.0.2.2', '192.0.2.3', '192.0.2.4'];
+
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         await new Promise((resolve) => setTimeout(resolve, 5));
+
         if (roots.includes(nameserver)) {
           if (domain.endsWith('.c.test'))
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'c.test',
               ['ns.c.test'],
               ['8.8.4.1'],
             );
+
           // a.test and b.test name each other's servers, without glue.
           if (domain.endsWith('.b.test'))
-            return referral(domain, recordType, 'b.test', [
+            return buildReferral(domain, recordType, 'b.test', [
               'ns1.a.test',
               'ns2.a.test',
             ]);
-          return referral(domain, recordType, 'a.test', [
+
+          return buildReferral(domain, recordType, 'a.test', [
             'ns1.b.test',
             'ns2.b.test',
             'h.x3.x2.x1.c.test',
           ]);
         }
+
         // The healthy NS sits four referrals below c.test.
         const hop = Number(nameserver.split('.')[3]);
+
         if (nameserver.startsWith('8.8.4.') && hop < 4) {
           const zone = domain
             .split('.')
             .slice(-(2 + hop))
             .join('.');
-          return referral(
+
+          return buildReferral(
             domain,
             recordType,
             zone,
@@ -226,15 +265,21 @@ describe('AuthoritativeResolver walk bounds', () => {
             [`8.8.4.${hop + 1}`],
           );
         }
-        return reply(domain, recordType, [
-          address(domain, nameserver === '8.8.4.4' ? '9.9.9.9' : undefined),
+
+        return buildReply(domain, recordType, [
+          buildAddress(
+            domain,
+            nameserver === '8.8.4.4' ? '9.9.9.9' : undefined,
+          ),
         ]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => roots,
     });
+
     await expect(
       resolver.resolveRecordType('www.a.test', 'A'),
     ).resolves.toMatchObject({
@@ -246,23 +291,32 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['ns1.example.net'],
             ['8.8.8.8'],
           );
-        return nodata(domain, recordType, 'example.com', 'ns1.example.net');
+
+        return buildNodata(
+          domain,
+          recordType,
+          'example.com',
+          'ns1.example.net',
+        );
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.example.com', 'AAAA'),
     ).resolves.toMatchObject({ records: [] });
+
     expect(udpTransport).toHaveBeenCalledTimes(2);
   });
 
@@ -270,23 +324,32 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'sub.example.com',
             ['c.example.net', 'd.example.net'],
             ['8.8.8.8', '9.9.9.9'],
           );
+
         // Lame for sub.example.com, authoritative only for its parent.
         if (nameserver === '8.8.8.8')
-          return nodata(domain, recordType, 'example.com', 'c.example.net');
-        return reply(domain, recordType, [address(domain)]);
+          return buildNodata(
+            domain,
+            recordType,
+            'example.com',
+            'c.example.net',
+          );
+
+        return buildReply(domain, recordType, [buildAddress(domain)]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.sub.example.com', 'A'),
     ).resolves.toMatchObject({ records: [{ data: '203.0.113.10' }] });
@@ -296,21 +359,23 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['p1.example.net'],
             ['8.8.8.8'],
           );
+
         // The SOA's zone does not hold the queried name; the NS do.
         if (nameserver === '8.8.8.8') {
-          const denial = nodata(
+          const denial = buildNodata(
             domain,
             recordType,
             'other.example.com',
             'p1.example.net',
           );
+
           return {
             ...denial,
             authorities: [
@@ -322,16 +387,19 @@ describe('AuthoritativeResolver walk bounds', () => {
                 data: 'c.example.net',
               },
             ],
-            additionals: [address('c.example.net', '1.1.1.1')],
+            additionals: [buildAddress('c.example.net', '1.1.1.1')],
           } as DecodedPacket;
         }
-        return reply(domain, recordType, [address(domain)]);
+
+        return buildReply(domain, recordType, [buildAddress(domain)]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.sub.example.com', 'A'),
     ).resolves.toMatchObject({
@@ -343,24 +411,26 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['p1.example.net', 'p2.example.net'],
             ['8.8.8.8', '9.9.9.9'],
           );
+
         // A DS-unaware parent server refers the query to the child.
         if (nameserver === '8.8.8.8')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'sub.example.com',
             ['ns1.example.org'],
             ['1.1.1.1'],
           );
+
         if (nameserver === '9.9.9.9')
-          return reply(domain, recordType, [
+          return buildReply(domain, recordType, [
             {
               name: domain,
               type: 'DS',
@@ -373,14 +443,22 @@ describe('AuthoritativeResolver walk bounds', () => {
               },
             },
           ]);
+
         // The child apex answers its own DS with NODATA.
-        return nodata(domain, recordType, 'sub.example.com', 'ns1.example.org');
+        return buildNodata(
+          domain,
+          recordType,
+          'sub.example.com',
+          'ns1.example.org',
+        );
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveAnswers('sub.example.com', 'DS'),
     ).resolves.toMatchObject({
@@ -393,22 +471,24 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['p1.example.net', 'p2.example.net'],
             ['8.8.8.8', '9.9.9.9'],
           );
+
         // A DS-unaware parent server also hosting the child answers from it.
         if (nameserver === '8.8.8.8')
-          return nodata(
+          return buildNodata(
             domain,
             recordType,
             'sub.example.com',
             'p1.example.net',
           );
-        return reply(domain, recordType, [
+
+        return buildReply(domain, recordType, [
           {
             name: domain,
             type: 'DS',
@@ -423,10 +503,12 @@ describe('AuthoritativeResolver walk bounds', () => {
         ]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveAnswers('sub.example.com', 'DS'),
     ).resolves.toMatchObject({
@@ -439,25 +521,31 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         const layer = Number(domain.match(/layer(\d+)/)?.[1] ?? 0);
+
         if (nameserver === '192.0.2.1' && !layer)
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'evil.test',
             ['ns1.evil.test', 'ns2.evil.test'],
             ['8.8.8.8', '9.9.9.9'],
           );
+
         if (nameserver === '8.8.8.8' && recordType === 'A')
-          return reply(domain, recordType, [address(domain)]);
+          return buildReply(domain, recordType, [buildAddress(domain)]);
+
         // A non-authoritative answer from the stale cached delegation must
         // not win just because the step budget ran out.
         if (nameserver === '9.9.9.9')
           return {
-            ...reply(domain, recordType, [address(domain, '198.51.100.66')]),
+            ...buildReply(domain, recordType, [
+              buildAddress(domain, '198.51.100.66'),
+            ]),
             flag_aa: false,
           } as DecodedPacket;
+
         // Every further hop forks into four glueless NS names.
-        return referral(
+        return buildReferral(
           domain,
           recordType,
           domain,
@@ -465,11 +553,14 @@ describe('AuthoritativeResolver walk bounds', () => {
         );
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await resolver.resolveRecordType('www.evil.test', 'A');
+
     await expect(
       resolver.resolveRecordType('www.evil.test', 'TXT'),
     ).rejects.toBeInstanceOf(UserFacingError);
@@ -479,9 +570,13 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType }) => {
         const layer = Number(domain.match(/layer(\d+)/)?.[1] ?? 0);
+
         if (layer === 10)
-          return reply(domain, recordType, [address(domain, '8.8.8.8')]);
-        return referral(
+          return buildReply(domain, recordType, [
+            buildAddress(domain, '8.8.8.8'),
+          ]);
+
+        return buildReferral(
           domain,
           recordType,
           domain,
@@ -489,13 +584,16 @@ describe('AuthoritativeResolver walk bounds', () => {
         );
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.layer0.test', 'A'),
     ).rejects.toBeInstanceOf(Error);
+
     // Fewer than 50 distinct requests are needed; the separate traversal
     // guard must stop this graph even when the wire budget is not exhausted.
     expect(udpTransport.mock.calls.length).toBeLessThan(50);
@@ -505,55 +603,69 @@ describe('AuthoritativeResolver walk bounds', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver !== '192.0.2.1')
-          return reply(domain, recordType, [address(domain)]);
+          return buildReply(domain, recordType, [buildAddress(domain)]);
+
         if (/\.example\.net\.?$/i.test(domain))
-          return reply(domain, recordType, [address(domain, '8.8.8.8')]);
-        return referral(domain, recordType, 'example.com', [
+          return buildReply(domain, recordType, [
+            buildAddress(domain, '8.8.8.8'),
+          ]);
+
+        return buildReferral(domain, recordType, 'example.com', [
           'ns1.example.net',
           'NS1.Example.Net.',
         ]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await resolver.resolveRecordType('www.example.com', 'A');
+
     // Root referral, one shared NS lookup, then the answer.
     expect(udpTransport).toHaveBeenCalledTimes(3);
   });
 
   it('counts shared glueless requests once without raising the 50-candidate budget', async () => {
-    const hosts = (suffix: string) =>
+    const listHosts = (suffix: string) =>
       [1, 2, 3, 4].map((n) => `ns${n}.${suffix}`);
+
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1') {
           if (domain.endsWith('.registry.test'))
-            return reply(domain, recordType, [address(domain, '8.8.8.8')]);
+            return buildReply(domain, recordType, [
+              buildAddress(domain, '8.8.8.8'),
+            ]);
+
           if (domain.endsWith('.shared.test'))
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'shared.test',
-              hosts('registry.test'),
+              listHosts('registry.test'),
             );
+
           if (domain.endsWith('.provider.test'))
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'provider.test',
-              hosts('shared.test'),
+              listHosts('shared.test'),
             );
-          return referral(
+
+          return buildReferral(
             domain,
             recordType,
             'example.test',
-            hosts('provider.test'),
+            listHosts('provider.test'),
           );
         }
-        return reply(domain, recordType, [
-          address(
+
+        return buildReply(domain, recordType, [
+          buildAddress(
             domain,
             nameserver === '8.8.8.8'
               ? '9.9.9.9'
@@ -564,15 +676,18 @@ describe('AuthoritativeResolver walk bounds', () => {
         ]);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
     });
+
     await expect(
       resolver.resolveRecordType('www.example.test', 'A'),
     ).resolves.toMatchObject({
       records: [expect.objectContaining({ data: '203.0.113.10' })],
     });
+
     expect(udpTransport.mock.calls.length).toBeLessThanOrEqual(22);
   });
 });
@@ -580,8 +695,10 @@ describe('AuthoritativeResolver walk bounds', () => {
 describe('AuthoritativeResolver transport fallbacks', () => {
   it("takes the first server's answer on its retry, not a sibling's broken referral", async () => {
     vi.useFakeTimers();
+
     try {
       let firstTries = 0;
+
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, nameserver }) => {
           if (nameserver === '192.0.2.1')
@@ -589,21 +706,27 @@ describe('AuthoritativeResolver transport fallbacks', () => {
               ++firstTries === 1
                 ? setTimeout(() => reject(new Error('timeout')), 1000)
                 : setTimeout(
-                    () => resolve(reply(domain, recordType, [address(domain)])),
+                    () =>
+                      resolve(
+                        buildReply(domain, recordType, [buildAddress(domain)]),
+                      ),
                     500,
                   ),
             );
+
           if (nameserver === '192.0.2.2')
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'example.com',
               [1, 2, 3, 4].map((n) => `ns${n}.example.com`),
               [1, 2, 3, 4].map((n) => `8.8.4.${n}`),
             );
+
           return new Promise<DecodedPacket>(() => {});
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1', '192.0.2.2'],
@@ -615,6 +738,7 @@ describe('AuthoritativeResolver transport fallbacks', () => {
       await expect(result).resolves.toMatchObject({
         records: [expect.objectContaining({ data: '203.0.113.10' })],
       });
+
       expect(
         udpTransport.mock.calls.map(([request]) => request.nameserver),
       ).toEqual(['192.0.2.1', '192.0.2.1']);
@@ -626,8 +750,12 @@ describe('AuthoritativeResolver transport fallbacks', () => {
   it('gives a DNSSEC query no plain-DNS retry when a server rejects EDNS', async () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType }) =>
-        ({ ...reply(domain, recordType), rcode: 'FORMERR' }) as DecodedPacket,
+        ({
+          ...buildReply(domain, recordType),
+          rcode: 'FORMERR',
+        }) as DecodedPacket,
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       dnssecOk: true,
@@ -637,6 +765,7 @@ describe('AuthoritativeResolver transport fallbacks', () => {
     await expect(
       resolver.resolveRecordType('example.com', 'A'),
     ).rejects.toThrow();
+
     expect(
       udpTransport.mock.calls.map(([request]) => request.plainDns ?? false),
     ).toEqual([false]);
@@ -648,12 +777,13 @@ describe('AuthoritativeResolver transport fallbacks', () => {
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, plainDns }) =>
           plainDns
-            ? reply(domain, recordType, [address(domain)])
+            ? buildReply(domain, recordType, [buildAddress(domain)])
             : ({
-                ...reply(domain, recordType),
+                ...buildReply(domain, recordType),
                 rcode,
               } as DecodedPacket),
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -664,6 +794,7 @@ describe('AuthoritativeResolver transport fallbacks', () => {
       ).resolves.toMatchObject({
         records: [expect.objectContaining({ data: '203.0.113.10' })],
       });
+
       expect(
         udpTransport.mock.calls.map(([request]) => request.plainDns ?? false),
       ).toEqual([false, true]);
@@ -679,11 +810,11 @@ describe('AuthoritativeResolver transport fallbacks', () => {
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, plainDns }) =>
           plainDns
-            ? reply(domain, recordType, [address(domain)])
+            ? buildReply(domain, recordType, [buildAddress(domain)])
             : // BADVERS is RCODE 16: the header's four bits read NOERROR and
               // the OPT record carries the upper bits.
               {
-                ...reply(domain, recordType),
+                ...buildReply(domain, recordType),
                 additionals: [
                   {
                     type: 'OPT',
@@ -698,12 +829,14 @@ describe('AuthoritativeResolver transport fallbacks', () => {
                 ],
               },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
       });
 
       await resolver.resolveRecordType('example.com', 'A');
+
       expect(
         udpTransport.mock.calls.map(([request]) => request.plainDns ?? false),
       ).toEqual(plainDnsPerCall);
@@ -714,12 +847,14 @@ describe('AuthoritativeResolver transport fallbacks', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, plainDns }) => {
         if (plainDns) throw new Error('timeout');
+
         return {
-          ...reply(domain, recordType),
+          ...buildReply(domain, recordType),
           rcode: 'FORMERR',
         } as DecodedPacket;
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
@@ -728,6 +863,7 @@ describe('AuthoritativeResolver transport fallbacks', () => {
     await expect(
       resolver.resolveRecordType('example.com', 'A'),
     ).rejects.toThrow();
+
     expect(
       udpTransport.mock.calls.map(([request]) => request.plainDns ?? false),
     ).toEqual([false, true, true]);
@@ -740,8 +876,9 @@ describe('AuthoritativeResolver walk timeout', () => {
       async ({ domain, recordType }) =>
         recordType === 'TXT'
           ? new Promise<DecodedPacket>(() => {})
-          : reply(domain, recordType, [address(domain)]),
+          : buildReply(domain, recordType, [buildAddress(domain)]),
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
@@ -756,6 +893,7 @@ describe('AuthoritativeResolver walk timeout', () => {
     expect(records.A.records).toEqual([
       expect.objectContaining({ data: '203.0.113.10' }),
     ]);
+
     expect(records.TXT).toMatchObject({
       records: [],
       error: { title: 'Authoritative DNS servers did not answer in time' },
@@ -764,21 +902,25 @@ describe('AuthoritativeResolver walk timeout', () => {
 
   it('starts no new request once a walk has timed out', async () => {
     vi.useFakeTimers();
+
     try {
       // Every server refers one level deeper after 900ms, forever.
       let level = 0;
+
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType }) => {
           level += 1;
+
           const zone = [
             ...Array.from({ length: level }, (_, i) => `l${level - i}`),
             'example.com',
           ].join('.');
+
           return new Promise<DecodedPacket>((resolve) =>
             setTimeout(
               () =>
                 resolve(
-                  referral(
+                  buildReferral(
                     domain,
                     recordType,
                     zone,
@@ -791,6 +933,7 @@ describe('AuthoritativeResolver walk timeout', () => {
           );
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -801,9 +944,11 @@ describe('AuthoritativeResolver walk timeout', () => {
         'www.l9.l8.l7.l6.l5.l4.l3.l2.l1.example.com',
         'A',
       );
+
       const rejected = expect(result).rejects.toThrow('did not answer in time');
       await vi.advanceTimersByTimeAsync(2000);
       await rejected;
+
       const sentByTimeout = udpTransport.mock.calls.length;
       await vi.advanceTimersByTimeAsync(5000);
 
@@ -815,24 +960,26 @@ describe('AuthoritativeResolver walk timeout', () => {
 
   it('keeps the delegations a late referral caches after a walk times out', async () => {
     vi.useFakeTimers();
+
     try {
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, nameserver }) => {
           if (nameserver === '192.0.2.1')
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'example.com',
               ['ns.example.com'],
               ['8.8.4.1'],
             );
+
           // Its referral to the deeper zone arrives after the walk timed out.
           if (nameserver === '8.8.4.1')
             return new Promise<DecodedPacket>((resolve) =>
               setTimeout(
                 () =>
                   resolve(
-                    referral(
+                    buildReferral(
                       domain,
                       recordType,
                       'sub.example.com',
@@ -843,9 +990,11 @@ describe('AuthoritativeResolver walk timeout', () => {
                 1500,
               ),
             );
-          return reply(domain, recordType, [address(domain)]);
+
+          return buildReply(domain, recordType, [buildAddress(domain)]);
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -859,11 +1008,14 @@ describe('AuthoritativeResolver walk timeout', () => {
       await rejected;
 
       udpTransport.mockClear();
+
       const mx = expect(
         resolver.resolveRecordType('www.sub.example.com', 'MX'),
       ).resolves.toBeDefined();
+
       await vi.advanceTimersByTimeAsync(5000);
       await mx;
+
       expect(
         udpTransport.mock.calls.map(([request]) => request.nameserver),
       ).toEqual(['8.8.4.5']);
@@ -874,27 +1026,39 @@ describe('AuthoritativeResolver walk timeout', () => {
 
   it('keeps a glueless delegation it never asked after a walk times out', async () => {
     vi.useFakeTimers();
+
     try {
-      const late = (packet: DecodedPacket, ms: number) =>
+      const replyAfter = (packet: DecodedPacket, ms: number) =>
         new Promise<DecodedPacket>((resolve) =>
           setTimeout(() => resolve(packet), ms),
         );
+
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, nameserver }) => {
           if (nameserver !== '192.0.2.1')
-            return reply(domain, recordType, [address(domain)]);
+            return buildReply(domain, recordType, [buildAddress(domain)]);
+
           // The NS addresses arrive after the walk timed out, the second
           // one later still.
           if (domain === 'ns1.example.net')
-            return late(reply(domain, 'A', [address(domain, '8.8.4.1')]), 1200);
+            return replyAfter(
+              buildReply(domain, 'A', [buildAddress(domain, '8.8.4.1')]),
+              1200,
+            );
+
           if (domain === 'ns2.example.net')
-            return late(reply(domain, 'A', [address(domain, '8.8.4.2')]), 1500);
-          return referral(domain, recordType, 'example.com', [
+            return replyAfter(
+              buildReply(domain, 'A', [buildAddress(domain, '8.8.4.2')]),
+              1500,
+            );
+
+          return buildReferral(domain, recordType, 'example.com', [
             'ns1.example.net',
             'ns2.example.net',
           ]);
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -908,11 +1072,14 @@ describe('AuthoritativeResolver walk timeout', () => {
       await rejected;
 
       udpTransport.mockClear();
+
       const mx = expect(
         resolver.resolveRecordType('example.com', 'MX'),
       ).resolves.toBeDefined();
+
       await vi.advanceTimersByTimeAsync(5000);
       await mx;
+
       expect(udpTransport.mock.calls[0]?.[0].nameserver).toBe('8.8.4.1');
     } finally {
       vi.useRealTimers();
@@ -921,31 +1088,38 @@ describe('AuthoritativeResolver walk timeout', () => {
 
   it('caches no non-authoritative NS address after a walk times out', async () => {
     vi.useFakeTimers();
+
     try {
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, nameserver }) => {
           if (nameserver === '192.0.2.1')
             return domain === 'ns.example.net'
-              ? referral(
+              ? buildReferral(
                   domain,
                   recordType,
                   'example.net',
                   ['a.example.net', 'b.example.net'],
                   ['8.8.4.1', '8.8.4.2'],
                 )
-              : referral(domain, recordType, 'example.com', ['ns.example.net']);
+              : buildReferral(domain, recordType, 'example.com', [
+                  'ns.example.net',
+                ]);
+
           // A deferred, non-authoritative address for the NS name...
           if (nameserver === '8.8.4.1')
             return {
-              ...reply(domain, recordType, [address(domain, '8.8.4.9')]),
+              ...buildReply(domain, recordType, [
+                buildAddress(domain, '8.8.4.9'),
+              ]),
               flag_aa: false,
             };
+
           // ...while the authoritative path arrives after the timeout.
           return new Promise<DecodedPacket>((resolve) =>
             setTimeout(
               () =>
                 resolve(
-                  referral(
+                  buildReferral(
                     domain,
                     recordType,
                     'ns.example.net',
@@ -958,6 +1132,7 @@ describe('AuthoritativeResolver walk timeout', () => {
           );
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -978,25 +1153,29 @@ describe('AuthoritativeResolver walk timeout', () => {
 
   it('leaves a cached delegation in place after a walk times out', async () => {
     vi.useFakeTimers();
+
     try {
       const udpTransport = vi.fn<AuthoritativeUdpTransport>(
         async ({ domain, recordType, nameserver }) => {
           if (nameserver === '192.0.2.1')
-            return referral(
+            return buildReferral(
               domain,
               recordType,
               'example.com',
               ['ns1.example.com', 'ns2.example.com'],
               ['8.8.4.1', '8.8.4.2'],
             );
+
           // The first delegated server lets TXT time out after the walk has.
           if (recordType === 'TXT')
             return new Promise<DecodedPacket>((_, reject) =>
               setTimeout(() => reject(new Error('timeout')), 1500),
             );
-          return reply(domain, recordType, [address(domain)]);
+
+          return buildReply(domain, recordType, [buildAddress(domain)]);
         },
       );
+
       const resolver = new AuthoritativeResolver({
         udpTransport,
         rootServers: async () => ['192.0.2.1'],
@@ -1004,6 +1183,7 @@ describe('AuthoritativeResolver walk timeout', () => {
         fallbackDeadlineMs: 500,
         timeoutMs: 1000,
       });
+
       await resolver.resolveRecordType('example.com', 'A');
 
       const txt = resolver.resolveRecordType('example.com', 'TXT');
@@ -1013,6 +1193,7 @@ describe('AuthoritativeResolver walk timeout', () => {
 
       udpTransport.mockClear();
       await resolver.resolveRecordType('example.com', 'MX');
+
       expect(
         udpTransport.mock.calls.map(([request]) => request.nameserver),
       ).toEqual(['8.8.4.1']);
@@ -1023,7 +1204,7 @@ describe('AuthoritativeResolver walk timeout', () => {
 });
 
 describe('AuthoritativeResolver referral probe', () => {
-  const mx = (name: string): Answer => ({
+  const buildMx = (name: string): Answer => ({
     name,
     type: 'MX',
     ttl: 300,
@@ -1034,27 +1215,33 @@ describe('AuthoritativeResolver referral probe', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'com',
             ['a.gtld.test'],
             ['8.8.4.4'],
           );
+
         if (nameserver === '8.8.4.4')
-          return referral(
+          return buildReferral(
             domain,
             recordType,
             'example.com',
             ['ns.example.net'],
             ['9.9.9.9'],
           );
+
         if (recordType === 'A')
-          return reply(domain, recordType, [address(domain)]);
-        if (recordType === 'MX') return reply(domain, recordType, [mx(domain)]);
-        return reply(domain, recordType);
+          return buildReply(domain, recordType, [buildAddress(domain)]);
+
+        if (recordType === 'MX')
+          return buildReply(domain, recordType, [buildMx(domain)]);
+
+        return buildReply(domain, recordType);
       },
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
@@ -1067,18 +1254,21 @@ describe('AuthoritativeResolver referral probe', () => {
       'DS',
     ]);
 
-    const asked = (nameserver: string) =>
+    const listAskedTypes = (nameserver: string) =>
       udpTransport.mock.calls
         .filter(([request]) => request.nameserver === nameserver)
         .map(([request]) => request.recordType)
         .toSorted();
+
     // DS asks for itself: the parent zone holds it.
-    expect(asked('192.0.2.1')).toEqual(['A', 'DS']);
-    expect(asked('8.8.4.4')).toEqual(['A', 'DS']);
-    expect(asked('9.9.9.9')).toEqual(['A', 'DS', 'MX', 'TXT']);
+    expect(listAskedTypes('192.0.2.1')).toEqual(['A', 'DS']);
+    expect(listAskedTypes('8.8.4.4')).toEqual(['A', 'DS']);
+    expect(listAskedTypes('9.9.9.9')).toEqual(['A', 'DS', 'MX', 'TXT']);
+
     expect(records.MX.records).toEqual([
       expect.objectContaining({ data: '10 mail.example.com' }),
     ]);
+
     expect(records.MX.trace).toEqual([
       'A www.example.com @ 192.0.2.1 (udp) -> redirect to 8.8.4.4',
       'A www.example.com @ 8.8.4.4 (udp) -> redirect to 9.9.9.9',
@@ -1091,12 +1281,13 @@ describe('AuthoritativeResolver referral probe', () => {
     // server set): its answer to A says nothing about MX.
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType }) =>
-        reply(
+        buildReply(
           domain,
           recordType,
-          recordType === 'A' ? [address(domain)] : [mx(domain)],
+          recordType === 'A' ? [buildAddress(domain)] : [buildMx(domain)],
         ),
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
@@ -1107,6 +1298,7 @@ describe('AuthoritativeResolver referral probe', () => {
     expect(result.records).toEqual([
       expect.objectContaining({ data: '10 mail.example.com' }),
     ]);
+
     expect(
       udpTransport.mock.calls.map(([request]) => request.recordType),
     ).toEqual(['A', 'MX']);
@@ -1116,12 +1308,19 @@ describe('AuthoritativeResolver referral probe', () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) =>
         nameserver === '192.0.2.1'
-          ? referral(domain, recordType, 'com', ['a.gtld.test'], ['8.8.4.4'])
+          ? buildReferral(
+              domain,
+              recordType,
+              'com',
+              ['a.gtld.test'],
+              ['8.8.4.4'],
+            )
           : ({
-              ...nodata(domain, recordType, 'com', 'a.gtld.test'),
+              ...buildNodata(domain, recordType, 'com', 'a.gtld.test'),
               rcode: 'NXDOMAIN',
             } as DecodedPacket),
     );
+
     const resolver = new AuthoritativeResolver({
       udpTransport,
       rootServers: async () => ['192.0.2.1'],
@@ -1134,6 +1333,7 @@ describe('AuthoritativeResolver referral probe', () => {
 
     expect(mxResult).toMatchObject({ answers: [], rcode: 'NXDOMAIN' });
     expect(txtResult).toMatchObject({ answers: [], rcode: 'NXDOMAIN' });
+
     expect(
       udpTransport.mock.calls.filter(
         ([request]) => request.nameserver === '8.8.4.4',
