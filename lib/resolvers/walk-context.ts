@@ -1,27 +1,19 @@
 import { type RecordType, toCanonicalDnsName } from './base';
 
 const MAX_RECURSION_DEPTH = 20;
-// Caps distinct requests (name, type, nameserver) for one walk -- reusing
-// one is free and bounded by the walk's step budget instead -- like BIND's
-// max-recursion-queries: the depth cap alone still lets a crafted zone
-// answer every glueless delegation with 4 fresh NS names and fork
-// 4^depth sub-walks. One request costs up to 2 tries of a UDP query and a
-// TCP fallback each, plus one plain-DNS retry (see the resolver's
-// requestLoader/sendRequest), so this also caps the walk's packet ceiling at
-// ~5x this value. Far above any honest lookup's needs (a deep all-glueless
-// walk stays under ~30).
+// Distinct requests per walk, like BIND's max-recursion-queries: depth alone
+// lets a crafted zone fork 4^depth sub-walks through 4 fresh glueless NS names
+// a level. Reuse is free (the step budget bounds it). Honest walks stay under
+// ~30; packets cap near 5x (2 tries of UDP plus TCP, and a plain-DNS retry).
 const MAX_CANDIDATES_PER_WALK = 50;
-// Must exceed a blackholed candidate's retry budget (2 attempts x 1s, plus
-// up to 1s when it rejects EDNS first): a single blackholed first server has
-// to leave room to reach a healthy fallback, while all-blackholed candidates
-// stay bounded.
-// a server that answers UDP truncated and then times out over TCP
-// costs up to 6s (7s after an EDNS rejection), reaching this; raise the
-// deadline if that shows up.
+// Must exceed a blackholed server's retries (2 x 1s, plus 1s if it rejects
+// EDNS first) to leave room for a healthy fallback, while all-blackholed
+// candidates stay bounded. A UDP-truncated server stalling over TCP costs up
+// to 6s (7s after an EDNS rejection), reaching this; raise it if that shows up.
 const FALLBACK_DEADLINE_MS = 6_000;
 
 // Name case and a trailing dot don't make a request distinct.
-const requestKey = (
+const REQUEST_KEY = (
   domain: string,
   recordType: RecordType,
   nameserver: string,
@@ -36,17 +28,13 @@ type SharedState<Response, Result> = {
   timedOut?: true;
 };
 
-// The state of one top-level authoritative walk and its rules. The deadline,
-// request cap, step budget, sent requests and fallback are shared by every
-// branch -- referrals and glueless sub-lookups inherit them -- so no
-// delegation level can stack a fresh allowance. Depth and ancestry belong to
-// one branch: each context is an immutable view of a branch, and deeper
-// steps get derived ones.
-//
-// Reusing a sent request (including a rejection) consumes neither another
-// slot nor packets. A new walk gets a fresh budget and can retry requests
-// that rejected (transport failures); resolved responses, rcode failures
-// included, stay cached by the resolver.
+// One top-level walk, seen through immutable per-branch contexts:
+// - Every branch (referrals, glueless sub-lookups) shares the deadline,
+//   budgets, sent requests and fallback, so no delegation level stacks a fresh
+//   allowance. Depth and ancestry are per branch; deeper steps derive new ones.
+// - Reusing a sent request, a rejection included, costs no slot or packets.
+// - A new walk gets fresh budgets and can retry rejected requests (transport
+//   failures); the resolver keeps resolved ones cached, rcode failures too.
 export class WalkContext<Response, Result> {
   private constructor(
     private readonly shared: SharedState<Response, Result>,
@@ -59,14 +47,10 @@ export class WalkContext<Response, Result> {
     readonly probes = true,
   ) {}
 
-  // Runs one walk under a fresh context. A recorded fallback is adopted only
-  // if the whole walk fails or times out, so a sibling path that answers
-  // still wins. The timeout, unlike the fallback deadline, ends the walk
-  // wherever it is: requests already sent settle on their own in the
-  // background (retrying as usual), and no new step or request starts.
-  // requests in flight at the timeout are not aborted and run out
-  // their retry budget (up to ~7s each) in the background; thread an
-  // AbortSignal through the resolver's requests if that load shows up.
+  // A fallback is adopted only if the whole walk fails or times out, so an
+  // answering sibling still wins. Unlike the deadline, the timeout ends the
+  // walk at once, but sent requests run out their retries (up to ~7s) in the
+  // background; thread an AbortSignal through them if that load shows up.
   static async run<Response, Result>(
     walk: (context: WalkContext<Response, Result>) => Promise<Result>,
     fallbackDeadlineMs = FALLBACK_DEADLINE_MS,
@@ -82,6 +66,7 @@ export class WalkContext<Response, Result> {
       0,
       new Set(),
     );
+
     let timer: NodeJS.Timeout | undefined;
     const expired = new Promise<never>((_, reject) => {
       if (timeout)
@@ -94,6 +79,7 @@ export class WalkContext<Response, Result> {
           reject(timeout.error());
         }, timeout.ms);
     });
+
     try {
       return await Promise.race([walk(context), expired]);
     } catch (error) {
@@ -104,15 +90,16 @@ export class WalkContext<Response, Result> {
     }
   }
 
-  // Counts one step of the walk. Cached responses cost no packets, but a
-  // crafted or misconfigured graph can still fork exponentially through
-  // shared requests, so processing is bounded separately from requests.
+  // Counts a step. Cached responses cost no packets, yet a crafted or
+  // misconfigured graph can fork exponentially through them, so steps are
+  // bounded apart from requests.
   enter(domain: string, recordType: RecordType): void {
     if (this.shared.remainingSteps-- <= 0) {
       throw new Error(
         `DNS traversal budget exhausted while resolving ${domain}`,
       );
     }
+
     if (this.depth > MAX_RECURSION_DEPTH) {
       throw new Error(
         `Max recursion depth exceeded while resolving ${domain} (type ${recordType})`,
@@ -134,20 +121,19 @@ export class WalkContext<Response, Result> {
     return Date.now() >= this.shared.deadlineAt;
   }
 
-  // Sends a request at most once per walk; a repeat shares the pending
-  // response. 'loop' when this branch already descends from the same
-  // request: a circular glueless dependency, whose replies are cached after a
-  // round trip or two and then recurse in microtasks, is stopped before it
-  // spends the step budget a slower sibling needs. 'exhausted' once the
-  // walk's distinct-request cap is spent.
+  // Once per walk; a repeat shares the pending response. 'loop' stops a
+  // circular glueless dependency, which recurses in microtasks once a round
+  // trip or two cached its replies, before it spends the step budget a slower
+  // sibling needs. 'exhausted': the distinct-request cap is spent.
   send(
     domain: string,
     recordType: RecordType,
     nameserver: string,
     load: () => Promise<Response>,
   ): Promise<Response> | 'loop' | 'exhausted' {
-    const key = requestKey(domain, recordType, nameserver);
+    const key = REQUEST_KEY(domain, recordType, nameserver);
     if (this.ancestors.has(key)) return 'loop';
+
     let pending = this.shared.requests.get(key);
     if (!pending) {
       if (this.shared.remaining <= 0) return 'exhausted';
@@ -155,64 +141,61 @@ export class WalkContext<Response, Result> {
       pending = load();
       this.shared.requests.set(key, pending);
     }
+
     return pending;
   }
 
   // Of `nameservers`, those this walk sent a request for `domain` of any of
   // `recordTypes` to.
-  queried(
+  filterQueried(
     domain: string,
     recordTypes: readonly RecordType[],
     nameservers: string[],
   ): string[] {
     return nameservers.filter((nameserver) =>
       recordTypes.some((recordType) =>
-        this.shared.requests.has(requestKey(domain, recordType, nameserver)),
+        this.shared.requests.has(REQUEST_KEY(domain, recordType, nameserver)),
       ),
     );
   }
 
   // This branch, continuing from a response to the request.
-  via(
+  continueFrom(
     domain: string,
     recordType: RecordType,
     nameserver: string,
   ): WalkContext<Response, Result> {
-    return this.branch(this.depth, requestKey(domain, recordType, nameserver));
+    return this.branch(this.depth, REQUEST_KEY(domain, recordType, nameserver));
   }
 
   // This branch, one delegation level down.
-  deeper(): WalkContext<Response, Result> {
+  descend(): WalkContext<Response, Result> {
     return this.branch(this.depth + 1);
   }
 
-  // This branch, re-walking because a cached delegation failed: the failed
-  // cut is evicted first, and the resolver's getCachedDelegation picks which
-  // cached cut it starts at, or the root when it finds none. It asks its
-  // own question instead of the probe: a probe already sent for this name is
-  // cached for the whole lookup and can replay its referral to the servers
-  // that just failed. A server already asked the walk's own question is not
-  // asked again.
+  // After a cached delegation failed: starts at the deepest cut still cached,
+  // or the root. It asks its own question, not the probe, which stays cached
+  // for the lookup and would replay its referral to the servers that just
+  // failed. A server already asked its own question is not asked again.
   rewalk(): WalkContext<Response, Result> {
     return new WalkContext(this.shared, this.depth + 1, this.ancestors, false);
   }
 
-  // A sub-walk resolving an NS hostname, one level down. An NS name already
-  // being resolved further up this branch is a circular dependency whichever
-  // servers it goes through, so it is stopped once rather than once per
-  // server ordering.
-  resolvingNs(name: string): WalkContext<Response, Result> {
+  // A sub-walk resolving an NS name, one level down. One already being
+  // resolved up this branch is circular whatever servers it goes through, so
+  // it stops once, not once per server ordering.
+  forkNsLookup(name: string): WalkContext<Response, Result> {
     const key = `NS ${toCanonicalDnsName(name)}`;
     if (this.ancestors.has(key)) {
       throw new Error(`circular NS dependency (${name})`);
     }
+
     return this.branch(this.depth + 1, key);
   }
 
-  // The first fallback offered anywhere in the walk is kept; see run.
-  // callers build a fallback even once one is kept and it is
-  // dropped here; that is a few strings per failed NS referral. Expose a
-  // check first if building one ever gets expensive.
+  // The first fallback offered anywhere in the walk is kept. Later ones are
+  // built only to be dropped, a few strings per failed NS referral; expose a
+  // check first if building one gets expensive.
   offerFallback(result: Result): void {
     this.shared.fallback ??= result;
   }

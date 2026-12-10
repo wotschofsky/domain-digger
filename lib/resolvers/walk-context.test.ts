@@ -20,9 +20,9 @@ describe('WalkContext', () => {
 
     await run(async (walk) => {
       let deep = walk;
-      for (let i = 0; i < 20; i++) deep = deep.deeper();
+      for (let i = 0; i < 20; i++) deep = deep.descend();
       deep.enter('example.com', 'A');
-      expect(() => deep.deeper().enter('example.com', 'A')).toThrow(
+      expect(() => deep.descend().enter('example.com', 'A')).toThrow(
         'Max recursion depth exceeded while resolving example.com (type A)',
       );
       return '';
@@ -41,12 +41,12 @@ describe('WalkContext', () => {
       );
       // A repeat shares the pending response and costs nothing, even past the
       // cap and from another branch.
-      expect(walk.deeper().send('example.com', 'A', '192.0.2.1', load)).toBe(
+      expect(walk.descend().send('example.com', 'A', '192.0.2.1', load)).toBe(
         first,
       );
       expect(load).toHaveBeenCalledTimes(50);
       expect(
-        walk.queried('example.com', ['A'], ['192.0.2.1', '192.0.2.51']),
+        walk.filterQueried('example.com', ['A'], ['192.0.2.1', '192.0.2.51']),
       ).toEqual(['192.0.2.1']);
       return '';
     });
@@ -55,15 +55,17 @@ describe('WalkContext', () => {
   it('detects request and NS-name cycles only within a branch', async () => {
     await run(async (walk) => {
       const load = async () => 'response';
-      const branch = walk.via('example.com', 'A', '192.0.2.1').deeper();
+      const branch = walk
+        .continueFrom('example.com', 'A', '192.0.2.1')
+        .descend();
       expect(branch.send('EXAMPLE.com', 'A', '192.0.2.1', load)).toBe('loop');
       expect(walk.send('example.com', 'A', '192.0.2.1', load)).not.toBe('loop');
 
-      const nsBranch = walk.resolvingNs('ns1.example.net');
-      expect(() => nsBranch.deeper().resolvingNs('NS1.example.net.')).toThrow(
+      const nsBranch = walk.forkNsLookup('ns1.example.net');
+      expect(() => nsBranch.descend().forkNsLookup('NS1.example.net.')).toThrow(
         'circular NS dependency (NS1.example.net.)',
       );
-      expect(() => walk.resolvingNs('ns1.example.net')).not.toThrow();
+      expect(() => walk.forkNsLookup('ns1.example.net')).not.toThrow();
       return '';
     });
   });
@@ -72,7 +74,7 @@ describe('WalkContext', () => {
     await expect(
       run(async (walk) => {
         walk.offerFallback('parent delegation');
-        walk.deeper().offerFallback('later delegation');
+        walk.descend().offerFallback('later delegation');
         throw new Error('walk failed');
       }),
     ).resolves.toBe('parent delegation');
@@ -97,7 +99,7 @@ describe('WalkContext', () => {
       return '';
     });
     await run(async (walk) => {
-      expect(walk.deeper().pastDeadline).toBe(true);
+      expect(walk.descend().pastDeadline).toBe(true);
       return '';
     }, 0);
   });
