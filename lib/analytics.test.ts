@@ -8,7 +8,7 @@ vi.mock('evlog/next/client', () => ({ log: { info: vi.fn() } }));
 vi.mock('react', () => ({ useCallback: (callback: unknown) => callback }));
 
 describe('reportEvent', () => {
-  it('passes interactive: false to Plausible so the event does not count against bounce rate', () => {
+  it('passes interactive: false through to Plausible', () => {
     useAnalytics().reportEvent(
       'BotID: Check',
       { result: 'bot' },

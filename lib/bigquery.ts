@@ -25,7 +25,7 @@ export const insertRows = async ({
   rows: Record<string, unknown>[];
 }): Promise<void> => {
   const accessToken = await getAccessToken({
-    // @ts-expect-error still works
+    // @ts-expect-error credentials can be null; callers check bigquery first
     credentials: credentials,
     scope: 'https://www.googleapis.com/auth/cloud-platform',
   });
@@ -78,7 +78,7 @@ export const query = async <T extends Record<string, unknown>>({
   params?: Record<string, string>;
 }): Promise<T[]> => {
   const accessToken = await getAccessToken({
-    // @ts-expect-error still works
+    // @ts-expect-error credentials can be null; callers check bigquery first
     credentials: credentials,
     scope: 'https://www.googleapis.com/auth/bigquery',
   });
