@@ -202,6 +202,7 @@ const DnssecResultsPage: FC<DnssecResultsPageProps> = async ({ params }) => {
   }
 
   await recordLookupAfter(domain, 'dnssec', true);
+
   const coveringZone = chain.zones.at(-1)!.name;
 
   return (

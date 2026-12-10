@@ -146,12 +146,12 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
     ref.controls().enableZoom = false;
   };
 
-  const handleHtmlElement = (marker: object) => {
+  const createMarkerElement = (marker: object) => {
     // Globe passes one of the markers provided through htmlElementsData.
     const data = marker as ResultsGlobeProps['markers'][number];
     const href = `/lookup/${domain}?resolver=cloudflare&location=${data.code}`;
-    const onClick = () => router.push(href);
-    return createMarker(data.name, data.results, href, onClick);
+    const handleClick = () => router.push(href);
+    return createMarker(data.name, data.results, href, handleClick);
   };
 
   // The globe is as tall as the window, so its height is reserved up front or
@@ -161,7 +161,8 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
       <Globe
         ref={handleGlobeRef as unknown as RefObject<GlobeMethods | undefined>}
         atmosphereColor="#d4d4d8" // Zinc 300
-        // Map based on https://commons.wikimedia.org/wiki/File:BlankMap-Equirectangular.svg
+        // Map based on
+        // https://commons.wikimedia.org/wiki/File:BlankMap-Equirectangular.svg
         globeImageUrl={
           resolvedTheme === 'dark'
             ? '/assets/map-dark.png' // Zinc 800 / 600
@@ -170,7 +171,7 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
         backgroundColor="rgba(0,0,0,0)"
         width={width}
         htmlElementsData={markers}
-        htmlElement={handleHtmlElement}
+        htmlElement={createMarkerElement}
       />
     </div>
   );

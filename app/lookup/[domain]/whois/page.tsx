@@ -42,6 +42,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   const forceOriginal = force !== undefined;
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
+
   const results = await lookupWhois(lookupTarget);
 
   await recordLookupAfter(domain, 'whois', results.length > 0);
