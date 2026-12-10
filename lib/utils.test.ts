@@ -21,15 +21,15 @@ import {
 } from './utils';
 
 describe('deduplicate', () => {
-  it('keeps one of each number, in first-seen order', () => {
+  it('keeps one of each number', () => {
     expect(deduplicate([1, 2, 2, 3])).toEqual([1, 2, 3]);
   });
 
-  it('keeps one of each string, in first-seen order', () => {
+  it('keeps one of each string', () => {
     expect(deduplicate(['a', 'b', 'b', 'c'])).toEqual(['a', 'b', 'c']);
   });
 
-  it('compares objects by reference', () => {
+  it('keeps a repeated object once', () => {
     const obj1 = { id: 1 };
     const obj2 = { id: 2 };
 
@@ -61,25 +61,28 @@ describe('retry', () => {
     expect(warnSpy).not.toHaveBeenCalled();
   });
 
-  it('retries up to maxRetries times and warns before each retry', async () => {
+  it('retries a failing call until it succeeds, warning once per retry', async () => {
     const error = new Error('Test error');
+
     const mockFn = vi
       .fn()
       .mockRejectedValueOnce(error)
       .mockRejectedValueOnce(error)
       .mockResolvedValue('success');
+
     const result = await retry(mockFn, 2);
 
     expect(result).toBe('success');
     expect(mockFn).toHaveBeenCalledTimes(3);
     expect(warnSpy).toHaveBeenCalledTimes(2);
+
     expect(warnSpy).toHaveBeenCalledWith({
       message: 'retrying_after_error',
       error: error.message,
     });
   });
 
-  it('rethrows the last error once the retries run out', async () => {
+  it('rethrows the error once the retries run out', async () => {
     const error = new Error('Test error');
     const mockFn = vi.fn().mockRejectedValue(error);
 
@@ -113,8 +116,8 @@ describe('isValidDomain', () => {
     expect(isValidDomain('example.com')).toBe(true);
     expect(isValidDomain('subdomain.example.com')).toBe(true);
     expect(isValidDomain('www.example.co.uk')).toBe(true);
-    expect(isValidDomain('xn--fiqs8s')).toBe(true); // Punycode example for Chinese "中国"
-    expect(isValidDomain('com')).toBe(true); // Only TLD
+    expect(isValidDomain('xn--fiqs8s')).toBe(true); // Punycode, Chinese "中国"
+    expect(isValidDomain('com')).toBe(true);
   });
 
   it('accepts a 63-character label and an underscore-prefixed label', () => {
@@ -123,6 +126,7 @@ describe('isValidDomain', () => {
         'theofficialabsolutelongestdomainnameregisteredontheworldwideweb.international',
       ),
     ).toBe(true);
+
     expect(isValidDomain('_dmarc.example.com')).toBe(true);
   });
 
@@ -132,12 +136,12 @@ describe('isValidDomain', () => {
 
   it('rejects malformed labels and unknown TLDs', () => {
     expect(isValidDomain('')).toBe(false);
-    expect(isValidDomain('-example.com')).toBe(false); // Starts with a hyphen
-    expect(isValidDomain('.com')).toBe(false); // No domain name
-    expect(isValidDomain('test.bad')).toBe(false); // Invalid TLD
-    expect(isValidDomain('example')).toBe(false); // Only Invalid TLD
-    expect(isValidDomain('exa_mple.com')).toBe(false); // Underscore in domain
-    expect(isValidDomain('example..com')).toBe(false); // Double dot
+    expect(isValidDomain('-example.com')).toBe(false);
+    expect(isValidDomain('.com')).toBe(false);
+    expect(isValidDomain('test.bad')).toBe(false);
+    expect(isValidDomain('example')).toBe(false);
+    expect(isValidDomain('exa_mple.com')).toBe(false);
+    expect(isValidDomain('example..com')).toBe(false);
   });
 });
 
@@ -158,7 +162,7 @@ describe('getBaseDomain', () => {
     expect(getBaseDomain('subdomain.example.com.')).toBe('example.com');
   });
 
-  it('returns the input when it has no registrable domain', () => {
+  it('returns a clean name with no registrable domain unchanged', () => {
     expect(getBaseDomain('')).toBe('');
     expect(getBaseDomain('xn--fiqs8s')).toBe('xn--fiqs8s');
     expect(getBaseDomain('com')).toBe('com');
@@ -173,18 +177,18 @@ describe('getBaseDomain', () => {
 });
 
 describe('isWildcardDomain', () => {
-  it('accepts a name with a leading *. label', () => {
+  it('accepts a name that starts with *.', () => {
     expect(isWildcardDomain('*.example.com')).toBe(true);
     expect(isWildcardDomain('*.sub.domain.com')).toBe(true);
   });
 
-  it('rejects a name without a leading *. label', () => {
+  it('rejects a name that does not start with *.', () => {
     expect(isWildcardDomain('example.com')).toBe(false);
     expect(isWildcardDomain('sub.domain.com')).toBe(false);
-    expect(isWildcardDomain('www.*.com')).toBe(false); // Invalid wildcard usage
+    expect(isWildcardDomain('www.*.com')).toBe(false);
   });
 
-  it('needs at least one character after *.', () => {
+  it('rejects an empty name, * and *. on their own', () => {
     expect(isWildcardDomain('')).toBe(false);
     expect(isWildcardDomain('*')).toBe(false);
     expect(isWildcardDomain('*.')).toBe(false);
@@ -208,7 +212,7 @@ describe('IPV4_REGEX', () => {
     expect(matches).not.toContain('4.166.84.6');
   });
 
-  it('matches addresses from 0.0.0.0 to 255.255.255.255', () => {
+  it('matches 0.0.0.0 and 255.255.255.255 in full', () => {
     expect('192.168.1.1'.match(IPV4_REGEX)).toEqual(['192.168.1.1']);
     expect('255.255.255.255'.match(IPV4_REGEX)).toEqual(['255.255.255.255']);
     expect('0.0.0.0'.match(IPV4_REGEX)).toEqual(['0.0.0.0']);
@@ -219,6 +223,7 @@ describe('IPV6_REGEX', () => {
   it('does not read the 6 of an ip6: prefix as part of the address', () => {
     const spf =
       'v=spf1 ip4:166.84.6.31 ip6:2602:f977:800::e276:63ff:fe66:3400 ~all';
+
     const matches = spf.match(IPV6_REGEX);
 
     expect(matches).toEqual(['2602:f977:800::e276:63ff:fe66:3400']);
@@ -227,6 +232,7 @@ describe('IPV6_REGEX', () => {
   it('finds every IPv6 address in an SPF record, without the prefix length', () => {
     const spf =
       'v=spf1 ip6:2602:f977:800:f7f6::/64 ip6:2602:f977:800::e276:63ff:fe66:3400 ~all';
+
     const matches = spf.match(IPV6_REGEX);
 
     expect(matches).toEqual([
@@ -250,15 +256,17 @@ describe('IPV6_REGEX', () => {
 
 // User agent strings from https://gist.github.com/pzb/b4b6f57144aea7827ae4
 describe('isAppleDevice', () => {
-  it('detects macOS and iOS user agents', () => {
+  it('detects Mac and iPhone user agents', () => {
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_10_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/46.0.2490.22 Safari/537.36',
     );
+
     expect(isAppleDevice()).toBe(true);
 
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (iPhone; CPU iPhone OS 8_0 like Mac OS X) AppleWebKit/600.1.4 (KHTML, like Gecko) Version/8.0 Mobile/12A365 Safari/600.1.4',
     );
+
     expect(isAppleDevice()).toBe(true);
 
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
@@ -270,16 +278,19 @@ describe('isAppleDevice', () => {
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Ubuntu Chromium/37.0.2062.94 Chrome/37.0.2062.94 Safari/537.36',
     );
+
     expect(isAppleDevice()).toBe(false);
 
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Windows NT 6.1; WOW64; Trident/7.0; rv:11.0) like Gecko',
     );
+
     expect(isAppleDevice()).toBe(false);
 
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
       'Mozilla/5.0 (Android 11; Mobile; rv:68.0) Gecko/68.0 Firefox/68.0',
     );
+
     expect(isAppleDevice()).toBe(false);
   });
 

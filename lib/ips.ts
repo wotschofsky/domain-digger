@@ -34,6 +34,7 @@ export const getIpDetails = async (ip: string) => {
   const url = new URL(`http://ip-api.com/json/${encodeURIComponent(ip)}`);
 
   let response: Response;
+
   try {
     response = await fetch(url.toString());
   } catch (error) {
@@ -103,6 +104,7 @@ export const getIpv6DnsName = (ipv6: string) => {
   }
 
   let segments: string[];
+
   if (normalizedIpv6.includes('::')) {
     const [head, tail] = normalizedIpv6.split('::');
     const headSegments = head ? head.split(':') : [];
@@ -158,8 +160,8 @@ export const lookupReverse = async (ip: string): Promise<string[]> => {
   }
 };
 
-// Zeroes the last segment to cut the number of requests and avoid rate limits.
-// Regex 1 is for IPv4, 2 and 3 for IPv6 (3 turns a trailing "::" into "::0").
+// Rate limits: zeroing the last segment cuts requests; "::" becomes "::0".
+// Any final .digits becomes .0 (IPv4-mapped, %eth0.42); %eth0 skips zeroing.
 export const normalizeIpEnding = (ip: string) =>
   ip
     .replace(/\.[0-9]+$/, '.0')

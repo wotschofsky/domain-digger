@@ -5,6 +5,7 @@ import { isValidDomain } from './utils';
 
 export const normalizeDomain = (input: string): string => {
   let tDomain;
+
   try {
     tDomain = new URL(input.trim().toLowerCase()).hostname;
   } catch {

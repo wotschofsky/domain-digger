@@ -81,13 +81,11 @@ type RecordInsights = {
 export const RECORD_INSIGHTS: RecordInsights = {
   A: [
     {
-      // 35.71.142.77 or 52.223.52.2
       test: /^(?:35\.71\.142\.77|52\.223\.52\.2)$/,
       description: 'Framer',
       url: 'https://www.framer.com',
     },
     {
-      // 75.2.70.75 or 99.83.190.102
       test: /^(?:75\.2\.70\.75|99\.83\.190\.102)$/,
       description: 'Webflow',
       url: 'https://webflow.com',

@@ -30,18 +30,20 @@ const resolverFactory = vi.fn().mockImplementation(() => ({
 }));
 
 describe('getGlobalLookupResults', () => {
-  it('queries A, AAAA and CNAME in every region and attaches the region data', async () => {
+  it("resolves A, AAAA and CNAME and returns every region's data with the resolved records", async () => {
     const results = await getGlobalLookupResults(
       'example.com',
       resolverFactory,
     );
 
     expect(resolverFactory).toHaveBeenCalledTimes(2);
+
     expect(mockResolveRecordTypes).toHaveBeenCalledWith('example.com', [
       'A',
       'AAAA',
       'CNAME',
     ]);
+
     expect(results).toEqual([
       {
         code: 'fra',

@@ -18,6 +18,7 @@ describe('public IP detection', () => {
       vi.stubGlobal('fetch', fetch);
 
       await expect(fetchUserIp(version)).resolves.toBe(ip);
+
       expect(fetch).toHaveBeenCalledWith(
         `https://ipv${version}.icanhazip.com/`,
         {
@@ -58,6 +59,7 @@ describe('public IP detection', () => {
 
   it('aborts a stalled request after three seconds', async () => {
     vi.useFakeTimers();
+
     vi.stubGlobal(
       'fetch',
       vi.fn(

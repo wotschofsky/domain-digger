@@ -6,6 +6,7 @@ describe('normalizeDomain', () => {
   it('reduces a URL to its hostname', () => {
     expect(normalizeDomain('http://example.com')).toBe('example.com');
     expect(normalizeDomain('https://example.com')).toBe('example.com');
+
     expect(normalizeDomain('https://www.example.com/path')).toBe(
       'www.example.com',
     );
@@ -19,6 +20,7 @@ describe('normalizeDomain', () => {
   it('lowercases the domain', () => {
     expect(normalizeDomain('EXAMPLE.COM')).toBe('example.com');
     expect(normalizeDomain('WWW.EXAMPLE.COM')).toBe('www.example.com');
+
     expect(normalizeDomain('Sub.Domain.Example.COM')).toBe(
       'sub.domain.example.com',
     );
@@ -34,7 +36,7 @@ describe('normalizeDomain', () => {
     expect(normalizeDomain('\t\nexample.com\n\t')).toBe('example.com');
   });
 
-  it('returns input that does not parse as a URL unchanged', () => {
+  it('keeps a clean name that does not parse as a URL unchanged', () => {
     expect(normalizeDomain('invalid-url')).toBe('invalid-url');
     expect(normalizeDomain('example.com')).toBe('example.com');
   });
@@ -61,14 +63,17 @@ describe('parseSearchInput', () => {
         type: 'ip',
         value: '8.8.8.8',
       });
+
       expect(parseSearchInput('192.168.1.1')).toEqual({
         type: 'ip',
         value: '192.168.1.1',
       });
+
       expect(parseSearchInput('127.0.0.1')).toEqual({
         type: 'ip',
         value: '127.0.0.1',
       });
+
       expect(parseSearchInput('255.255.255.255')).toEqual({
         type: 'ip',
         value: '255.255.255.255',
@@ -80,14 +85,17 @@ describe('parseSearchInput', () => {
         type: 'ip',
         value: '2001:4860:4860::8888',
       });
+
       expect(parseSearchInput('::1')).toEqual({
         type: 'ip',
         value: '::1',
       });
+
       expect(parseSearchInput('::')).toEqual({
         type: 'ip',
         value: '::',
       });
+
       expect(parseSearchInput('fe80::1%lo0')).toEqual({
         type: 'ip',
         value: 'fe80::1%lo0',
@@ -108,10 +116,12 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'example.com',
       });
+
       expect(parseSearchInput('www.example.com')).toEqual({
         type: 'domain',
         value: 'www.example.com',
       });
+
       expect(parseSearchInput('subdomain.example.co.uk')).toEqual({
         type: 'domain',
         value: 'subdomain.example.co.uk',
@@ -123,10 +133,12 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'example.com',
       });
+
       expect(parseSearchInput('  www.example.com  ')).toEqual({
         type: 'domain',
         value: 'www.example.com',
       });
+
       expect(parseSearchInput('example.com.')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -138,10 +150,12 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'example.com',
       });
+
       expect(parseSearchInput('http://www.example.com/path')).toEqual({
         type: 'domain',
         value: 'www.example.com',
       });
+
       expect(
         parseSearchInput('https://sub.domain.example.com:8080/path?query=1'),
       ).toEqual({
@@ -154,6 +168,7 @@ describe('parseSearchInput', () => {
       expect(
         parseSearchInput('https://www.example.com/?y=ipr:192.0.2.1:1793711503'),
       ).toEqual({ type: 'domain', value: 'www.example.com' });
+
       expect(parseSearchInput('example.com/8.8.8.8').type).not.toBe('ip');
     });
 
@@ -169,6 +184,7 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'xn--fiqs8s',
       });
+
       expect(parseSearchInput('münchen.de')).toEqual({
         type: 'domain',
         value: 'xn--mnchen-3ya.de',
@@ -182,10 +198,12 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'example.com',
       });
+
       expect(parseSearchInput('test.user@subdomain.example.com')).toEqual({
         type: 'domain',
         value: 'subdomain.example.com',
       });
+
       expect(parseSearchInput('user+tag@example.co.uk')).toEqual({
         type: 'domain',
         value: 'example.co.uk',
@@ -197,6 +215,7 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'sub.domain.example.com',
       });
+
       expect(parseSearchInput('test@münchen.de')).toEqual({
         type: 'domain',
         value: 'xn--mnchen-3ya.de',
@@ -207,6 +226,7 @@ describe('parseSearchInput', () => {
       expect(parseSearchInput('user@')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('@example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -219,12 +239,15 @@ describe('parseSearchInput', () => {
       expect(parseSearchInput('invalid')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('example')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('-example.com')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('.com')).toEqual({
         type: 'invalid',
       });
@@ -234,6 +257,7 @@ describe('parseSearchInput', () => {
       expect(parseSearchInput('256.256.256.256')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('192.168.1')).toEqual({
         type: 'invalid',
       });
@@ -243,6 +267,7 @@ describe('parseSearchInput', () => {
       expect(parseSearchInput('example..com')).toEqual({
         type: 'invalid',
       });
+
       expect(parseSearchInput('exa_mple.com')).toEqual({
         type: 'invalid',
       });
@@ -250,7 +275,7 @@ describe('parseSearchInput', () => {
   });
 
   describe('edge cases', () => {
-    it('takes the domain after the last @', () => {
+    it('reads the domain out of input with several @ signs', () => {
       expect(parseSearchInput('multiple@signs@example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -271,6 +296,7 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'xn--e1aybc.xn--p1ai',
       });
+
       expect(parseSearchInput('测试.中国')).toEqual({
         type: 'domain',
         value: 'xn--0zwm56d.xn--fiqs8s',

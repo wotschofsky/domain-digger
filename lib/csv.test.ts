@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { generateCsv } from './csv';
 
 describe('generateCsv', () => {
-  it('writes a header row from the first object, then one row per object', () => {
+  it('writes a header row, then one row per object', () => {
     const data = [
       { name: 'John', age: 30, city: 'New York' },
       { name: 'Alice', age: 25, city: 'London' },
@@ -35,7 +35,7 @@ describe('generateCsv', () => {
     expect(generateCsv(data)).toBe('a,b\n1,2\n,3\n5,');
   });
 
-  it('does not serialize nested objects', () => {
+  it('writes nested objects as [object Object]', () => {
     const data = [
       { name: 'John', details: { age: 30, city: 'New York' } },
       { name: 'Alice', details: { age: 25, city: 'London' } },

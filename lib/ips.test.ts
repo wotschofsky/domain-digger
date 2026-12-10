@@ -83,7 +83,7 @@ describe('getIpv6DnsName', () => {
     );
   });
 
-  it('produces exactly 32 hex nibbles for any valid IPv6 address', () => {
+  it('produces exactly 32 hex nibbles for all-hex IPv6 addresses, compressed or full', () => {
     const inputs = [
       '2001:db8::1',
       '::',
@@ -127,13 +127,15 @@ describe('getIpDnsName', () => {
 });
 
 describe('getIpDetails', () => {
-  it('rejects input that is not an IP address with a user-facing error', async () => {
+  it('rejects input that is not an IP address', async () => {
     await expect(getIpDetails('not-an-ip')).rejects.toThrow(
       /Invalid IP address/,
     );
+
     await expect(getIpDetails('../../../etc/passwd')).rejects.toThrow(
       /Invalid IP address/,
     );
+
     await expect(getIpDetails('999.999.999.999')).rejects.toThrow(
       /Invalid IP address/,
     );
@@ -155,7 +157,7 @@ describe('getIpDetails failure reporting', () => {
     ['reserved range', '0.0.0.0'],
     ['invalid query', '1.1.1.1'],
   ])(
-    'throws a user-facing error when ip-api answers HTTP 200 with status "fail": %s',
+    'fails the lookup when ip-api answers HTTP 200 with status "fail": %s',
     async (message, ip) => {
       fetchMock.mockResolvedValue(
         new Response(JSON.stringify({ status: 'fail', message }), {
@@ -298,18 +300,20 @@ describe('normalizeIpEnding', () => {
     expect(normalizeIpEnding('fe80::250:56ff:fe97:2b82')).toBe(
       'fe80::250:56ff:fe97:0',
     );
+
     expect(normalizeIpEnding('2001:db8::1428:57ab')).toBe('2001:db8::1428:0');
   });
 
-  it('leaves an address whose last segment is already zero unchanged', () => {
+  it('leaves an explicit final 0 octet or group unchanged', () => {
     expect(normalizeIpEnding('192.168.1.0')).toBe('192.168.1.0');
     expect(normalizeIpEnding('2001:db8::1428:0')).toBe('2001:db8::1428:0');
   });
 
-  it('gives a trailing "::" the same key as its expanded "::0" form', () => {
+  it('gives a trailing "::" the same key as "::0"', () => {
     expect(normalizeIpEnding('2001:db8::')).toBe(
       normalizeIpEnding('2001:db8::0'),
     );
+
     expect(normalizeIpEnding('fe80::')).toBe(normalizeIpEnding('fe80::0'));
     expect(normalizeIpEnding('::')).toBe(normalizeIpEnding('::0'));
   });
@@ -319,7 +323,7 @@ describe('normalizeIpEnding', () => {
     expect(normalizeIpEnding('abcd:ef01::3456:7890')).toBe('abcd:ef01::3456:0');
   });
 
-  it('keeps a valid IP address valid', () => {
+  it('keeps an IP address valid when its last octet or group is written out', () => {
     const inputs = [
       '192.168.1.254',
       '10.0.0.1',

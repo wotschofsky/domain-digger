@@ -67,7 +67,7 @@ export const isValidDomain = (domain: string) => {
 
   if (domain.length > 253 || domain.length === 0) return false;
 
-  // A trailing dot marks a fully qualified domain name.
+  // The length check above counts "*." and the trailing dot; labels do not.
   const cleanedDomain = domain.replace(/^\*\./, '').replace(/\.$/, '');
 
   const labels = cleanedDomain.split('.');
@@ -89,7 +89,10 @@ export const isValidDomain = (domain: string) => {
   }
 };
 
-/** www.example.com -> example.com */
+/**
+ * The registrable domain as tldts sees it (www.example.com -> example.com), or
+ * the cleaned name when tldts finds none.
+ */
 export const getBaseDomain = (domain: string) => {
   // tldts does not extract the base domain of a name with a wildcard prefix.
   const cleanedDomain = domain

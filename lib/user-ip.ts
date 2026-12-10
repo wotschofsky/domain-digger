@@ -17,6 +17,7 @@ export const fetchUserIp = async (
   provider: IpProvider = 'icanhazip',
 ): Promise<string> => {
   const controller = new AbortController();
+
   const timeout = setTimeout(
     () =>
       controller.abort(
@@ -80,6 +81,7 @@ export const useUserIp = (
 
   const detect = async (provider: IpProvider): Promise<DetectionResult> => {
     let result: DetectionResult;
+
     try {
       result = {
         status: 'detected',

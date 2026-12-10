@@ -48,7 +48,7 @@ export const getGlobalLookupResults = async (
       return { ...data, code, results: FAILED_RESULTS };
     }
 
-    const records = (type: (typeof DISPLAYED_RECORD_TYPES)[number]) =>
+    const getRecords = (type: (typeof DISPLAYED_RECORD_TYPES)[number]) =>
       result.value[type].error
         ? null
         : result.value[type].records.map((r) => r.data);
@@ -57,9 +57,9 @@ export const getGlobalLookupResults = async (
       ...data,
       code,
       results: {
-        A: records('A'),
-        AAAA: records('AAAA'),
-        CNAME: records('CNAME'),
+        A: getRecords('A'),
+        AAAA: getRecords('AAAA'),
+        CNAME: getRecords('CNAME'),
       },
     };
   });
