@@ -12,10 +12,9 @@ vi.mock('next/navigation', () => ({
 const readRows = (markup: string) => {
   const container = document.createElement('div');
   container.innerHTML = markup;
-  return [...container.querySelectorAll('dl > div')].map((row) => [
-    row.querySelector('dt')!.textContent,
-    row.querySelector('dd')!.textContent,
-  ]);
+  return [...container.querySelectorAll('tbody > tr')].map((row) =>
+    [...row.querySelectorAll('td')].map((cell) => cell.textContent),
+  );
 };
 
 describe('RdapRecordView', () => {
@@ -139,7 +138,7 @@ describe('RdapRecordView', () => {
         }
       />,
     );
-    expect(markup).not.toContain('View raw RDAP response');
+    expect(markup).not.toContain('View Raw Response');
     expect(readRows(markup)).toEqual([['Domain', 'example.com']]);
   });
 });

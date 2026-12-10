@@ -5,6 +5,14 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 
 import { getAlgorithmName, getDigestName } from '@/lib/dnssec/algorithms';
 import { type RdapContact, type RdapRecord, toDay } from '@/lib/rdap-record';
@@ -18,10 +26,14 @@ type RowProps = {
 };
 
 const Row: FC<RowProps> = ({ label, children }) => (
-  <div className="grid gap-x-8 gap-y-1 border-b border-zinc-950/5 py-4 last:border-b-0 sm:grid-cols-[12rem_1fr] dark:border-white/5">
-    <dt className="text-zinc-500 dark:text-zinc-400">{label}</dt>
-    <dd className="min-w-0 space-y-3 break-words">{children}</dd>
-  </div>
+  <TableRow className="block hover:bg-transparent sm:table-row">
+    <TableCell className="block border-b-0 pt-4 pb-0 font-bold sm:table-cell sm:w-0 sm:min-w-[20%] sm:border-b sm:py-2 sm:pr-12 sm:align-top sm:font-normal">
+      {label}
+    </TableCell>
+    <TableCell className="block pt-1 pb-4 pl-2 break-words whitespace-normal sm:table-cell sm:py-2 sm:pl-4">
+      {children}
+    </TableCell>
+  </TableRow>
 );
 
 const Note: FC<{ children: ReactNode }> = ({ children }) => (
@@ -83,78 +95,90 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
   return (
     <>
       <Collapsible>
-        <div className="mt-8 mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-2xl font-bold tracking-tight break-all sm:text-3xl">
+        <div className="mt-14 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-xl font-semibold tracking-tight break-all sm:text-2xl">
             {server}
           </h2>
           {raw && (
             <CollapsibleTrigger className="cursor-pointer text-sm text-zinc-500 underline decoration-dotted underline-offset-4 dark:text-zinc-400">
-              View raw RDAP response
+              View Raw Response
             </CollapsibleTrigger>
           )}
         </div>
 
         {raw && (
           <CollapsibleContent>
-            <pre className="mb-4 max-h-[32rem] overflow-auto rounded border border-zinc-300 bg-zinc-200 p-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">
+            <pre className="max-h-[32rem] overflow-auto rounded border border-zinc-300 bg-zinc-200 p-2 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">
               {raw}
             </pre>
           </CollapsibleContent>
         )}
       </Collapsible>
 
-      <dl className="text-sm/6">
-        {record.name && (
-          <Row label="Domain">
-            {record.name}
-            {record.registryId && <Note>Registry ID {record.registryId}</Note>}
-          </Row>
-        )}
+      <Table>
+        <TableHeader className="hidden sm:table-header-group">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="pl-0">Field</TableHead>
+            <TableHead className="pr-0">Value</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {record.name && (
+            <Row label="Domain">
+              {record.name}
+              {record.registryId && (
+                <Note>Registry ID {record.registryId}</Note>
+              )}
+            </Row>
+          )}
 
-        {record.events.map((event) => (
-          <EventRow key={event.label} {...event} now={now} />
-        ))}
+          {record.events.map((event) => (
+            <EventRow key={event.label} {...event} now={now} />
+          ))}
 
-        {record.contacts.map((contact) => (
-          <ContactRow key={contact.role} contact={contact} />
-        ))}
+          {record.contacts.map((contact) => (
+            <ContactRow key={contact.role} contact={contact} />
+          ))}
 
-        {record.statuses.length > 0 && (
-          <Row label="Status">
-            {record.statuses.map(({ name, description }) => (
-              <div key={name}>
-                {name}
-                {description && <Note>{description}</Note>}
-              </div>
-            ))}
-          </Row>
-        )}
+          {record.statuses.length > 0 && (
+            <Row label="Status">
+              <ul className="space-y-2">
+                {record.statuses.map(({ name, description }) => (
+                  <li key={name}>
+                    {name}
+                    {description && <Note>{description}</Note>}
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          )}
 
-        {record.nameservers.length > 0 && (
-          <Row label="Name servers">
-            <ul>
-              {record.nameservers.map((nameserver) => (
-                <li key={nameserver}>
-                  <DomainLink domain={nameserver.replace(/\.$/, '')} />
-                </li>
+          {record.nameservers.length > 0 && (
+            <Row label="Name servers">
+              <ul>
+                {record.nameservers.map((nameserver) => (
+                  <li key={nameserver}>
+                    <DomainLink domain={nameserver.replace(/\.$/, '')} />
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          )}
+
+          {record.delegation && (
+            <Row label="DNSSEC">
+              {record.delegation === 'signedDelegation' ? 'Signed' : 'Unsigned'}
+              {record.dsRecords.map((ds) => (
+                <Note key={`${ds.keyTag}-${ds.digest}`}>
+                  DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
+                  {getAlgorithmName(ds.algorithm)} ·{' '}
+                  {getDigestName(ds.digestType)}
+                </Note>
               ))}
-            </ul>
-          </Row>
-        )}
-
-        {record.delegation && (
-          <Row label="DNSSEC">
-            {record.delegation === 'signedDelegation' ? 'Signed' : 'Unsigned'}
-            {record.dsRecords.map((ds) => (
-              <Note key={`${ds.keyTag}-${ds.digest}`}>
-                DS key tag <span className="font-mono">{ds.keyTag}</span> ·{' '}
-                {getAlgorithmName(ds.algorithm)} ·{' '}
-                {getDigestName(ds.digestType)}
-              </Note>
-            ))}
-          </Row>
-        )}
-      </dl>
+            </Row>
+          )}
+        </TableBody>
+      </Table>
     </>
   );
 };

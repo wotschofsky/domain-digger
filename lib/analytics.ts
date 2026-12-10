@@ -23,6 +23,7 @@ type Events = {
   'Search Form: Click Suggestion': { domain: string; isExample: boolean };
   'Search Form: Submit': { domain: string };
   'Share: Click': { url: string };
+  'Source Selector: Change': { source: string };
   'Star Reminder: Click': EmptyEvent;
   'Star Reminder: Show': EmptyEvent;
   'Star Reminder: Suppress': EmptyEvent;

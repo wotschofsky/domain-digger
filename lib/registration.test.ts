@@ -227,4 +227,39 @@ describe('lookupRegistrationData', () => {
       );
     },
   );
+
+  it('shows the WHOIS text without asking RDAP when WHOIS is forced', async () => {
+    lookupWhois.mockResolvedValue([
+      ['whois.verisign-grs.com', 'Domain Name: EXAMPLE.COM'],
+    ]);
+    expect(await lookupRegistrationData('example.com', 'whois')).toEqual({
+      source: 'whois',
+      responses: [['whois.verisign-grs.com', 'Domain Name: EXAMPLE.COM']],
+    });
+    expect(lookupRdap).not.toHaveBeenCalled();
+  });
+
+  it('has nothing to show when WHOIS is forced and no server sent any text', async () => {
+    lookupWhois.mockResolvedValue([]);
+    expect(await lookupRegistrationData('example.com', 'whois')).toBeNull();
+  });
+
+  it.each([
+    // RDAP may still know the TLD, so the error does not rule out all data.
+    [
+      'No WHOIS server for this TLD',
+      false,
+      'TLD for "example.tools" not supported',
+    ],
+    ['WHOIS lookup failed', true, 'No WHOIS server answered'],
+  ])(
+    'fails with "%s" (retryable: %s) when WHOIS is forced and rejects with %s',
+    async (title, retryable, message) => {
+      const cause = new Error(message);
+      lookupWhois.mockRejectedValue(cause);
+      await expect(
+        lookupRegistrationData('example.com', 'whois'),
+      ).rejects.toMatchObject({ payload: { title, retryable }, cause });
+    },
+  );
 });

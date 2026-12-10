@@ -96,13 +96,41 @@ export type RegistrationData =
   | { source: 'rdap'; server: string; record: RdapRecord }
   | { source: 'whois'; responses: [server: string, raw: string][] };
 
+const NO_WHOIS_SERVER: UserFacingErrorPayload = {
+  title: 'No WHOIS server for this TLD',
+  description:
+    'IANA lists no WHOIS server for this TLD, so there is no WHOIS text to show. Set the source back to Auto to see what the registry publishes over RDAP.',
+  retryable: false,
+};
+
+const lookupWhoisData = async (
+  domain: string,
+): Promise<RegistrationData | null> => {
+  let responses: [server: string, raw: string][];
+
+  try {
+    responses = await lookupWhois(domain);
+  } catch (error) {
+    throw new UserFacingError(
+      hasNoWhoisServer(error) ? NO_WHOIS_SERVER : FAILURE_MESSAGES.failed,
+      { cause: error },
+    );
+  }
+
+  return responses.length ? { source: 'whois', responses } : null;
+};
+
 // Null when there is nothing to show: the registry does not know the name, or
 // it has no RDAP server and no WHOIS server sent any text. Unlike
 // lookupRegistration, it asks about the name as given, so a caller can force a
-// lookup below the registrable domain.
+// lookup below the registrable domain. With source 'whois' RDAP is not asked,
+// for a caller that wants the WHOIS servers' own text.
 export const lookupRegistrationData = async (
   domain: string,
+  source?: 'whois',
 ): Promise<RegistrationData | null> => {
+  if (source === 'whois') return lookupWhoisData(domain);
+
   const rdap = await lookupRdap(domain);
   if (rdap.status === 'not-found') return null;
 

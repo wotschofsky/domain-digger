@@ -16,6 +16,7 @@ type WhoisResultsPageProps = {
   }>;
   searchParams: Promise<{
     force?: string;
+    source?: string;
   }>;
 };
 
@@ -24,12 +25,18 @@ export const generateMetadata = async ({
   searchParams,
 }: WhoisResultsPageProps): Promise<Metadata> => {
   const { domain } = await params;
-  const { force } = await searchParams;
+  const { force, source } = await searchParams;
 
-  const search = force !== undefined ? '?force' : '';
+  const normalizedParams = [
+    force !== undefined && 'force',
+    source === 'whois' && 'source=whois',
+  ].filter(Boolean);
+  const suffix = normalizedParams.length
+    ? `?${normalizedParams.join('&')}`
+    : '';
 
   return getPageMetadata({
-    url: `/lookup/${domain}/whois${search}`,
+    url: `/lookup/${domain}/whois${suffix}`,
     title: `WHOIS Lookup for ${domain}`,
   });
 };
@@ -39,12 +46,16 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   searchParams,
 }) => {
   const { domain } = await params;
-  const { force } = await searchParams;
+  const { force, source } = await searchParams;
 
   const forceOriginal = force !== undefined;
+  const forceWhois = source === 'whois';
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
-  const result = await lookupRegistrationData(lookupTarget);
+  const result = await lookupRegistrationData(
+    lookupTarget,
+    forceWhois ? 'whois' : undefined,
+  );
 
   await recordLookupAfter(domain, 'whois', result !== null);
 
@@ -64,7 +75,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
               Lookup{' '}
               <Link
                 className="underline decoration-dotted underline-offset-4"
-                href={`/lookup/${domain}/whois`}
+                href={`/lookup/${domain}/whois${forceWhois ? '?source=whois' : ''}`}
               >
                 {baseDomain} instead
               </Link>
@@ -79,7 +90,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
               Force lookup for{' '}
               <Link
                 className="underline decoration-dotted underline-offset-4"
-                href={`/lookup/${domain}/whois?force`}
+                href={`/lookup/${domain}/whois?force${forceWhois ? '&source=whois' : ''}`}
               >
                 {domain} instead
               </Link>
@@ -96,7 +107,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
       ) : (
         result.responses.map(([key, value]) => (
           <Fragment key={key}>
-            <h2 className="mt-8 mb-4 text-3xl font-bold tracking-tight">
+            <h2 className="mt-14 mb-4 text-xl font-semibold tracking-tight break-all sm:text-2xl">
               {key}
             </h2>
             <code className="break-words">
