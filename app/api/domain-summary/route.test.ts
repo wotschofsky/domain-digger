@@ -8,22 +8,27 @@ const { whoisDomain, lookupRdap, logger } = vi.hoisted(() => ({
   lookupRdap: vi.fn(),
   logger: { set: vi.fn(), error: vi.fn() },
 }));
+
 vi.mock('whoiser', async (importOriginal) => ({
   ...(await importOriginal<typeof Whoiser>()),
   whoisDomain,
 }));
+
 vi.mock('@/lib/rdap', () => ({ lookupRdap }));
+
 vi.mock('@/lib/evlog', () => ({
   useLogger: () => logger,
   withEvlog: (handler: unknown) => handler,
 }));
 
 const fetchMock = vi.fn();
+
 // Answer each _for-sale name from its records; other names do not exist.
-const listings = (records: Record<string, string[]>) =>
+const serveListings = (records: Record<string, string[]>) =>
   fetchMock.mockImplementation(async (url: URL) => {
     const name = url.searchParams.get('name')!;
     const answers = records[name.replace(/^_for-sale\./, '')];
+
     return new Response(
       JSON.stringify(
         answers
@@ -41,17 +46,18 @@ const listings = (records: Record<string, string[]>) =>
     );
   });
 
-const verisign = (fields: Record<string, string>) =>
+const serveVerisign = (fields: Record<string, string>) =>
   whoisDomain.mockResolvedValue({
     'whois.verisign-grs.com': { ...fields, __raw: 'Domain Name: EXAMPLE.COM' },
   });
 
-const summary = async (domain?: string) => {
+const requestSummary = async (domain?: string) => {
   const response = await GET(
     new Request(
       `https://digger.tools/api/domain-summary${domain === undefined ? '' : `?domain=${encodeURIComponent(domain)}`}`,
     ),
   );
+
   return {
     status: response.status,
     cache: response.headers.get('Cache-Control'),
@@ -64,16 +70,17 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   // No RDAP server is known, so a lookup takes the WHOIS path.
   lookupRdap.mockResolvedValue({ status: 'unsupported' });
-  verisign({ Registrar: 'Example Registrar, Inc.' });
-  listings({});
+  serveVerisign({ Registrar: 'Example Registrar, Inc.' });
+  serveListings({});
 });
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('domain summary API', () => {
   it.each([undefined, '', 'bad/domain'])(
     'rejects invalid domains before looking anything up: %s',
     async (domain) => {
-      expect(await summary(domain)).toMatchObject({
+      expect(await requestSummary(domain)).toMatchObject({
         status: 400,
         cache: 'no-store',
       });
@@ -83,12 +90,13 @@ describe('domain summary API', () => {
   );
 
   it('shows the registry’s fields for a registered domain, cached for long', async () => {
-    verisign({
+    serveVerisign({
       Registrar: 'Example Registrar, Inc.',
       'Created Date': '1995-08-14T04:00:00Z',
       DNSSEC: 'signedDelegation',
     });
-    expect(await summary('www.example.com')).toEqual({
+
+    expect(await requestSummary('www.example.com')).toEqual({
       status: 200,
       cache: 'public, max-age=600, s-maxage=1800',
       tiles: {
@@ -110,7 +118,8 @@ describe('domain summary API', () => {
         __raw: 'Domain: example.de\nStatus: connect',
       },
     });
-    expect(await summary('example.de')).toMatchObject({
+
+    expect(await requestSummary('example.de')).toMatchObject({
       cache: 'public, max-age=600, s-maxage=1800',
       tiles: {
         status: 'registered',
@@ -134,8 +143,9 @@ describe('domain summary API', () => {
     'reads unavailable, without a sale tile, briefly cached when WHOIS %s',
     async (_, fail) => {
       fail();
-      listings({ 'example.com': ['v=FORSALE1;fval=EUR2500'] });
-      expect(await summary('example.com')).toEqual({
+      serveListings({ 'example.com': ['v=FORSALE1;fval=EUR2500'] });
+
+      expect(await requestSummary('example.com')).toEqual({
         status: 200,
         cache: 'public, max-age=60, s-maxage=60',
         tiles: {
@@ -159,7 +169,8 @@ describe('domain summary API', () => {
       whoisDomain.mockRejectedValue(
         new Error('TLD for "example.tools" not supported'),
       );
-      expect(await summary('example.tools')).toMatchObject({
+
+      expect(await requestSummary('example.tools')).toMatchObject({
         cache: 'public, max-age=60, s-maxage=60',
         tiles: {
           status: 'unknown',
@@ -175,8 +186,9 @@ describe('domain summary API', () => {
     whoisDomain.mockResolvedValue({
       'whois.verisign-grs.com': { __raw: 'No match for "EXAMPLE.COM".' },
     });
-    listings({ 'example.com': ['v=FORSALE1;fval=EUR2500'] });
-    expect(await summary('example.com')).toEqual({
+    serveListings({ 'example.com': ['v=FORSALE1;fval=EUR2500'] });
+
+    expect(await requestSummary('example.com')).toEqual({
       status: 200,
       cache: 'public, max-age=600, s-maxage=1800',
       tiles: { status: 'unregistered' },
@@ -185,7 +197,8 @@ describe('domain summary API', () => {
 
   it('keeps WHOIS, caches briefly and logs when the sale lookup fails', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ Status: 2 })));
-    expect(await summary('example.com')).toMatchObject({
+
+    expect(await requestSummary('example.com')).toMatchObject({
       cache: 'public, max-age=60, s-maxage=60',
       tiles: { registrar: 'Example Registrar, Inc.', sale: null },
     });
@@ -203,18 +216,20 @@ describe('domain summary API', () => {
   ])(
     'names the fallback domain for a search of %s listed on %s',
     async (domain, listedOn, fallbackDomain) => {
-      listings({ [listedOn]: ['v=FORSALE1;'] });
-      expect((await summary(domain)).tiles).toMatchObject({
+      serveListings({ [listedOn]: ['v=FORSALE1;'] });
+
+      expect((await requestSummary(domain)).tiles).toMatchObject({
         sale: { fallbackDomain, prices: [], link: null },
       });
     },
   );
 
-  it('formats each advertised price', async () => {
-    listings({
+  it('formats each advertised price, sorted by currency', async () => {
+    serveListings({
       'example.com': ['v=FORSALE1;fval=USD195000', 'v=FORSALE1;fval=EUR2500'],
     });
-    expect((await summary('example.com')).tiles).toMatchObject({
+
+    expect((await requestSummary('example.com')).tiles).toMatchObject({
       sale: { prices: ['€2,500', '$195,000'] },
     });
   });
@@ -226,12 +241,16 @@ describe('domain summary API', () => {
     ],
     [['tel:+4930', 'mailto:seller@example.com'], 'mailto:seller@example.com'],
     [['tel:+4930'], null],
-  ])('links one actionable listing out of %j', async (links, link) => {
-    listings({
-      'example.com': links.map((link) => `v=FORSALE1;furi=${link}`),
-    });
-    expect((await summary('example.com')).tiles).toMatchObject({
-      sale: { link },
-    });
-  });
+  ])(
+    'links the most preferred listing that is not a phone number, out of %j',
+    async (links, link) => {
+      serveListings({
+        'example.com': links.map((link) => `v=FORSALE1;furi=${link}`),
+      });
+
+      expect((await requestSummary('example.com')).tiles).toMatchObject({
+        sale: { link },
+      });
+    },
+  );
 });

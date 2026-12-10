@@ -25,12 +25,13 @@ describe('GET /api/ip-details', () => {
     vi.clearAllMocks();
   });
 
-  it('returns the details on a successful lookup', async () => {
+  it('returns the provider details together with the reverse DNS names', async () => {
     getIpDetails.mockResolvedValue({
       city: 'Amsterdam',
       country: 'Netherlands',
       isp: 'Example ISP',
     });
+
     lookupReverse.mockResolvedValue(['example.com']);
 
     const response = await call('8.8.8.8');
@@ -49,6 +50,7 @@ describe('GET /api/ip-details', () => {
         description: 'ip-api.com could not resolve this address: private range',
       }),
     );
+
     lookupReverse.mockResolvedValue([]);
 
     const response = await call('192.168.1.1');
@@ -68,6 +70,7 @@ describe('GET /api/ip-details', () => {
         retryable: true,
       }),
     );
+
     lookupReverse.mockResolvedValue([]);
 
     const response = await call('8.8.8.8');
@@ -75,7 +78,7 @@ describe('GET /api/ip-details', () => {
     expect(response.status).toBe(503);
   });
 
-  it('still rejects an invalid address with 400', async () => {
+  it('rejects an invalid address with 400 before any lookup', async () => {
     const response = await call('not-an-ip');
 
     expect(response.status).toBe(400);

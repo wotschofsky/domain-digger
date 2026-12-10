@@ -13,6 +13,7 @@ export const GET = withEvlog(async (request: Request) => {
 
   if (!query) {
     log.set({ status: 400, reason: 'missing_query' });
+
     return new Response('Missing query', {
       status: 400,
     });
@@ -20,6 +21,7 @@ export const GET = withEvlog(async (request: Request) => {
 
   if (query !== normalizeDomain(query)) {
     log.set({ status: 400, reason: 'not_normalized' });
+
     return new Response('Query is not normalized', {
       status: 400,
     });

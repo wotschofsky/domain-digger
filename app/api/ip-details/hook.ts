@@ -10,6 +10,7 @@ import type { IpLookupResponse } from './route';
 const fetchIpDetails = async (url: string): Promise<IpLookupResponse> => {
   const response = await fetch(url);
   const body: unknown = await response.json();
+
   if (!response.ok || isUserFacingErrorPayload(body)) {
     throw new UserFacingError(
       isUserFacingErrorPayload(body)
@@ -21,6 +22,7 @@ const fetchIpDetails = async (url: string): Promise<IpLookupResponse> => {
           },
     );
   }
+
   return body as IpLookupResponse;
 };
 

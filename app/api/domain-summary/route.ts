@@ -87,6 +87,7 @@ export const GET = withEvlog(async (request: Request) => {
 
   if (!domain || !isValidDomain(domain)) {
     log.set({ status: 400, reason: 'invalid_domain' });
+
     return NextResponse.json(
       { error: true, message: 'Invalid domain' },
       { status: 400, headers: { 'Cache-Control': 'no-store' } },

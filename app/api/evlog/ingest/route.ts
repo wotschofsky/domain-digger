@@ -17,6 +17,7 @@ export const POST = withEvlog(async (request: Request) => {
 
   const source =
     request.headers.get('origin') ?? request.headers.get('referer');
+
   const expectedHost = new URL(request.url).host;
   if (
     source === null ||
@@ -45,6 +46,7 @@ export const POST = withEvlog(async (request: Request) => {
   } catch {
     payload = undefined;
   }
+
   const result = clientLogSchema.safeParse(payload);
 
   if (!result.success) {
@@ -52,11 +54,13 @@ export const POST = withEvlog(async (request: Request) => {
       source: 'client',
       validationIssues: result.error.issues,
     });
+
     return new Response(null, { status: 400 });
   }
 
   const { level, ...clientLog } = result.data;
   logger.setLevel(level);
+
   logger.set({
     source: 'client',
     clientLog,
