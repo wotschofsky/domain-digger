@@ -22,6 +22,7 @@ const createMarkerResults = (type: string, results: string[] | null) => {
       `${type} lookup failed`,
     );
   }
+
   if (results.length === 0) {
     return undefined;
   }
@@ -124,7 +125,7 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | undefined>(undefined);
 
-  // Fix to avoid misalignment of labels after resize
+  // Labels misalign after a resize unless Globe gets the new width.
   useEffect(() => {
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -141,10 +142,11 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
 
   const handleGlobeRef = (ref: GlobeMethods) => {
     if (!ref) return;
+
     ref.controls().enableZoom = false;
   };
 
-  const htmlElementHandler = (marker: object) => {
+  const handleHtmlElement = (marker: object) => {
     // Globe passes one of the markers provided through htmlElementsData.
     const data = marker as ResultsGlobeProps['markers'][number];
     const href = `/lookup/${domain}?resolver=cloudflare&location=${data.code}`;
@@ -168,7 +170,7 @@ export const ResultsGlobe: FC<ResultsGlobeProps> = ({ domain, markers }) => {
         backgroundColor="rgba(0,0,0,0)"
         width={width}
         htmlElementsData={markers}
-        htmlElement={htmlElementHandler}
+        htmlElement={handleHtmlElement}
       />
     </div>
   );

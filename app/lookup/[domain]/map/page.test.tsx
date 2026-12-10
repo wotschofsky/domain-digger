@@ -28,7 +28,6 @@ vi.mock('@/lib/resolvers/internal', async () => {
   const { UserFacingError } = await import('@/lib/user-facing-error');
   const { INCOMPLETE_LOOKUP_ERROR } = await import('@/lib/resolvers/base-doh');
 
-  // Every region answers the same records, except for its failing types.
   class InternalDoHResolver extends DnsResolver {
     constructor(private readonly location: string) {
       super();
@@ -38,6 +37,7 @@ vi.mock('@/lib/resolvers/internal', async () => {
       if (failing.get(this.location)?.includes(type)) {
         throw new UserFacingError(INCOMPLETE_LOOKUP_ERROR);
       }
+
       return {
         records: [{ name: domain, type, TTL: 300, data: `${type} data` }],
         trace: [],

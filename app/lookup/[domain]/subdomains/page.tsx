@@ -45,6 +45,7 @@ const SubdomainsResultsPage: FC<SubdomainsResultsPageProps> = async ({
     '.',
     '_',
   )}.csv`;
+
   const csv = generateCsv(
     results.map((r) => ({
       Domain: r.domain,
@@ -57,6 +58,7 @@ const SubdomainsResultsPage: FC<SubdomainsResultsPageProps> = async ({
             : 'unknown',
     })),
   );
+
   const encodedCsv = encodeURIComponent(csv);
 
   if (!results.length) {

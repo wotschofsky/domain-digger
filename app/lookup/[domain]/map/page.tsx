@@ -42,6 +42,7 @@ const MapResultsPage: FC<MapResultsPageProps> = async ({ params }) => {
 
   if (isBot) {
     log.info({ message: 'bot_blocked', userAgent, domain });
+
     return (
       <IconAlert
         className="mx-auto mt-24"
@@ -60,6 +61,7 @@ const MapResultsPage: FC<MapResultsPageProps> = async ({ params }) => {
     domain,
     (code) => new InternalDoHResolver(code, 'cloudflare'),
   );
+
   const hasDifferences = getHasDifferences(lookupResults.map((m) => m.results));
 
   return (

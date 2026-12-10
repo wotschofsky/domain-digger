@@ -38,7 +38,8 @@ export const generateMetadata = async ({
   });
 };
 
-// Under the 15s function limit: a platform timeout logs nothing about which queries hung.
+// Under the 15s function limit: a platform timeout logs nothing about which
+// queries hung.
 const DEADLINE_MS = 12_000;
 
 const STATUS_LABELS: Record<DsChainVerdict, string> = {
