@@ -3,11 +3,11 @@ import { type RecordType, toCanonicalDnsName } from './base';
 const MAX_RECURSION_DEPTH = 20;
 // Distinct requests per walk, like BIND's max-recursion-queries: depth alone
 // lets a crafted zone fork 4^depth sub-walks through 4 fresh glueless NS names
-// a level. Reuse is free (the step budget bounds it). Honest walks stay under
-// ~30; packets cap near 5x (2 tries of UDP plus TCP, and a plain-DNS retry).
+// a level. Reuse is free (the step budget bounds it). A deep all-glueless walk
+// stays under ~30; packets cap near 5x (2 UDP+TCP tries, a plain-DNS retry).
 const MAX_CANDIDATES_PER_WALK = 50;
-// Must exceed a blackholed server's retries (2 x 1s, plus 1s if it rejects
-// EDNS first) to leave room for a healthy fallback, while all-blackholed
+// Must exceed a blackholed server's retries (2 x 1s, up to 1s more for an EDNS
+// rejection) to leave room for a healthy fallback, while all-blackholed
 // candidates stay bounded. A UDP-truncated server stalling over TCP costs up
 // to 6s (7s after an EDNS rejection), reaching this; raise it if that shows up.
 const FALLBACK_DEADLINE_MS = 6_000;
@@ -68,6 +68,7 @@ export class WalkContext<Response, Result> {
     );
 
     let timer: NodeJS.Timeout | undefined;
+
     const expired = new Promise<never>((_, reject) => {
       if (timeout)
         timer = setTimeout(() => {
@@ -121,10 +122,12 @@ export class WalkContext<Response, Result> {
     return Date.now() >= this.shared.deadlineAt;
   }
 
-  // Once per walk; a repeat shares the pending response. 'loop' stops a
-  // circular glueless dependency, which recurses in microtasks once a round
-  // trip or two cached its replies, before it spends the step budget a slower
-  // sibling needs. 'exhausted': the distinct-request cap is spent.
+  // Sends a request once per walk:
+  // - A repeat shares the pending response, unless this branch descends from
+  //   it. That one is a 'loop': a circular glueless dependency, recursing in
+  //   microtasks once a round trip or two cached its replies, stops before it
+  //   spends the step budget a slower sibling needs.
+  // - 'exhausted' when a new request finds the distinct-request cap spent.
   send(
     domain: string,
     recordType: RecordType,
@@ -135,6 +138,7 @@ export class WalkContext<Response, Result> {
     if (this.ancestors.has(key)) return 'loop';
 
     let pending = this.shared.requests.get(key);
+
     if (!pending) {
       if (this.shared.remaining <= 0) return 'exhausted';
       this.shared.remaining--;
@@ -159,7 +163,8 @@ export class WalkContext<Response, Result> {
     );
   }
 
-  // This branch, continuing from a response to the request.
+  // Same depth, but the request joins this branch's ancestry, so sending it
+  // again below is a 'loop'.
   continueFrom(
     domain: string,
     recordType: RecordType,
@@ -173,19 +178,19 @@ export class WalkContext<Response, Result> {
     return this.branch(this.depth + 1);
   }
 
-  // After a cached delegation failed: starts at the deepest cut still cached,
-  // or the root. It asks its own question, not the probe, which stays cached
-  // for the lookup and would replay its referral to the servers that just
-  // failed. A server already asked its own question is not asked again.
+  // Re-walks once a failed cached cut is evicted, from the deepest cut still
+  // cached (for DS, above the name) or the root. It asks the walk's question,
+  // not the probe, which stays cached for the lookup and would replay its
+  // referral to the servers that just failed. No server gets it twice.
   rewalk(): WalkContext<Response, Result> {
     return new WalkContext(this.shared, this.depth + 1, this.ancestors, false);
   }
 
-  // A sub-walk resolving an NS name, one level down. One already being
-  // resolved up this branch is circular whatever servers it goes through, so
-  // it stops once, not once per server ordering.
+  // An NS name already being resolved up this branch is circular whatever
+  // servers it goes through, so it stops here once, not once per server order.
   forkNsLookup(name: string): WalkContext<Response, Result> {
     const key = `NS ${toCanonicalDnsName(name)}`;
+
     if (this.ancestors.has(key)) {
       throw new Error(`circular NS dependency (${name})`);
     }

@@ -29,19 +29,19 @@ import { WalkContext } from './walk-context';
 
 type RawAnswer = Extract<Answer, { type: RecordType }>;
 
-// Replayed logged lookups answer at p99 under 400ms, all under 600ms; waiting
-// longer on a dropped one only delays the retry. TCP adds a handshake round
-// trip. A server always slower than this never gets through: raise these if
-// slow but working servers time out.
+// Healthy answers in replayed logged lookups took p99 under 400ms, all under
+// 600ms; waiting longer on a dropped one only delays the retry. TCP adds a
+// handshake round trip. A server always slower than this never gets through:
+// raise these if slow but working servers time out.
 const UDP_TIMEOUT_MS = 1000;
 const TCP_TIMEOUT_MS = 2000;
 // One more attempt at the same server before the walk moves on to the next.
 const RETRIES_PER_SERVER = 1;
 
-// Plain DNS caps UDP at 512 bytes, which root referrals for TLDs with many
-// nameservers (.com, .net) exceed, forcing TCP. 1232 stays unfragmented on
-// nearly all paths (DNS Flag Day 2020); larger answers still truncate to TCP.
-// TCP queries carry it only for DNSSEC: the DO bit asks for RRSIGs.
+// EDNS OPT for UDP queries: plain DNS caps UDP at 512 bytes, which root
+// referrals for many-NS TLDs (.com, .net) exceed, forcing TCP. 1232 bytes stay
+// unfragmented on nearly all paths (DNS Flag Day 2020); larger answers still go
+// to TCP. TCP gets it only for DNSSEC: the DNSSEC OK (DO) bit asks for RRSIGs.
 const buildEdnsOptRecord = (dnssecOk: boolean) => ({
   type: 'OPT' as const,
   name: '.',
@@ -58,10 +58,11 @@ const buildEdnsOptRecord = (dnssecOk: boolean) => ({
 const isInBailiwick = (wantName: string, zone: string): boolean =>
   wantName === zone || wantName.endsWith(`.${zone}`);
 
-// Walks share one probe per name at public-suffix servers (root, TLDs):
-// - They refer names at or below the registrable domain onward whatever the
-//   type, and rate-limit identical referrals: a records page's 14 walks asking
-//   one name at once lost part of that burst, a full timeout per drop.
+// Walks share one probe per name and server at public suffixes (root, TLDs):
+// - Their servers normally refer names at or below the registrable domain
+//   onward, whatever the type but DS (see probesZone).
+// - They rate-limit identical referrals: a records page's 14 walks asking one
+//   name at once lost part of that burst, a full timeout per drop.
 // - A re-walk asks its own question instead (see WalkContext.rewalk).
 // - Probing walks share its fate: a server that drops it twice is skipped by
 //   all, and all follow its one referral to the same first four glue
@@ -96,15 +97,16 @@ type CandidateVerdict =
   | { kind: 'lame' } // non-authoritative, no owned answer, no referral
   | { kind: 'usable' }; // authoritative, or an in-bailiwick referral to follow
 
-// A non-authoritative reply cannot end the walk (RFC 2308: negative answers and
-// data come from the AA server), so one bad candidate cannot mask its siblings.
-// One owning the queried name (an open resolver in the NS set) is kept as a
-// last resort. A stray A in additionals delegates nothing: no referral.
+// A non-authoritative reply cannot mask its siblings: data, and negative
+// answers per RFC 2308, come from the AA server. One owning the queried name
+// (e.g. an open resolver in the NS set) ends the walk only once every better
+// candidate failed. A stray A in additionals delegates nothing.
 const classifyCandidateResponse = (
   packet: Packet,
   wantName: string,
 ): CandidateVerdict => {
   const rcode = packet.rcode;
+
   if (rcode !== undefined && rcode !== 'NOERROR' && rcode !== 'NXDOMAIN') {
     return { kind: 'rcode-error', rcode };
   }
@@ -115,6 +117,7 @@ const classifyCandidateResponse = (
   const ownsAnswer = packet.answers?.some(
     (answer) => toCanonicalDnsName(answer.name) === wantName,
   );
+
   if (ownsAnswer) return { kind: 'deferred' };
 
   const hasReferral = [
@@ -136,6 +139,7 @@ const answersEveryType = (packet: Packet, wantName: string): boolean => {
   const ownsAnswer = packet.answers?.some(
     (answer) => toCanonicalDnsName(answer.name) === wantName,
   );
+
   if (ownsAnswer) return false;
   if ((packet as DecodedPacket).flag_aa) return packet.rcode === 'NXDOMAIN';
 
@@ -190,9 +194,10 @@ export type AuthoritativeResolverOptions = {
   dnssecOk?: boolean;
 };
 
-// A server without EDNS answers FORMERR (RFC 6891 §7) or NOTIMP and no OPT
-// record. One without our version 0 answers BADVERS (RFC 6891 §6.1.3): RCODE
-// 16, whose upper bits sit in its OPT record, so the header reads NOERROR.
+// A server without EDNS answers a query carrying OPT with FORMERR (RFC 6891 §7)
+// or NOTIMP, and no OPT record. One without our version 0 answers BADVERS (RFC
+// 6891 §6.1.3): RCODE 16, whose upper bits sit in its OPT record, so the
+// header reads NOERROR.
 const rejectsEdns = (packet: Packet): boolean => {
   const opt = packet.additionals?.find(
     (record): record is OptAnswer => record.type === 'OPT',
@@ -205,7 +210,8 @@ const rejectsEdns = (packet: Packet): boolean => {
 
 // A records page renders once every walk ends: one walk reaching the 15s
 // function limit would discard every resolved type. Leaves room for the page's
-// other lookups; DNSSEC chain walks get it too, inside that page's 12s deadline.
+// other lookups; DNSSEC chain walks get it too, inside the DNSSEC page's 12s
+// deadline.
 const WALK_TIMEOUT_MS = 8_000;
 
 export const isMatchingDnsResponse = (
@@ -262,8 +268,8 @@ export class AuthoritativeResolver extends DnsResolver {
     super();
   }
 
-  // Fetched once per instance, though every walk step asks. A failed attempt
-  // is not cached.
+  // Fetched and parsed once per instance for every walk step that starts at the
+  // root. A failed attempt is not cached.
   private rootServersPromise?: Promise<string[]>;
 
   private getRootServers(): Promise<string[]> {
@@ -280,6 +286,7 @@ export class AuthoritativeResolver extends DnsResolver {
 
   private async fetchRootServers() {
     let response: Response;
+
     try {
       response = await fetch('https://www.internic.net/domain/named.root', {
         next: {
@@ -390,8 +397,10 @@ export class AuthoritativeResolver extends DnsResolver {
     dnssecOk,
     plainDns,
   }: AuthoritativeRequest) {
-    // randomInt, not Math.random: a predictable ID eases off-path spoofing.
+    // Cryptographically secure randomInt, not Math.random: a predictable ID
+    // eases off-path spoofing.
     const id = randomInt(0, 65536);
+
     const packetBuffer = dnsPacket.encode({
       type: 'query',
       id,
@@ -403,6 +412,7 @@ export class AuthoritativeResolver extends DnsResolver {
       const socket = dgram.createSocket('udp4');
 
       let settled = false;
+
       const cleanup = () => {
         if (settled) return;
         settled = true;
@@ -412,6 +422,7 @@ export class AuthoritativeResolver extends DnsResolver {
 
       const timeout = setTimeout(() => {
         cleanup();
+
         reject(
           new Error(
             `Request to ${nameserver} for domain ${domain}, type ${recordType} timed out after ${UDP_TIMEOUT_MS}ms`,
@@ -423,6 +434,7 @@ export class AuthoritativeResolver extends DnsResolver {
         if (remote.address !== nameserver || remote.port !== 53) return;
 
         let packet: DecodedPacket;
+
         try {
           packet = dnsPacket.decode(message);
         } catch {
@@ -460,6 +472,7 @@ export class AuthoritativeResolver extends DnsResolver {
     dnssecOk,
   }: AuthoritativeRequest) {
     const id = randomInt(0, 65536);
+
     const packetBuffer = dnsPacket.streamEncode({
       type: 'query',
       id,
@@ -473,6 +486,7 @@ export class AuthoritativeResolver extends DnsResolver {
       });
 
       let settled = false;
+
       const cleanup = () => {
         if (settled) return;
         settled = true;
@@ -482,6 +496,7 @@ export class AuthoritativeResolver extends DnsResolver {
 
       const timeout = setTimeout(() => {
         cleanup();
+
         reject(
           new Error(
             `TCP request to ${nameserver} for domain ${domain}, type ${recordType} timed out after ${TCP_TIMEOUT_MS}ms`,
@@ -490,6 +505,7 @@ export class AuthoritativeResolver extends DnsResolver {
       }, TCP_TIMEOUT_MS);
 
       const chunks: Buffer[] = [];
+
       socket.on('data', (data: Buffer) => {
         chunks.push(data);
         const buf = Buffer.concat(chunks);
@@ -497,8 +513,10 @@ export class AuthoritativeResolver extends DnsResolver {
         // TCP DNS messages are prefixed with a 2-byte length field.
         if (buf.length >= 2) {
           const msgLen = buf.readUInt16BE(0);
+
           if (buf.length >= 2 + msgLen) {
             let packet: Packet;
+
             try {
               // Not streamDecode: it reads past the declared length into
               // whatever bytes follow.
@@ -506,11 +524,13 @@ export class AuthoritativeResolver extends DnsResolver {
             } catch (error) {
               // A throw here would escape the socket listener uncaught.
               cleanup();
+
               reject(
                 new Error('Could not decode the TCP DNS response', {
                   cause: error,
                 }),
               );
+
               return;
             }
 
@@ -526,10 +546,11 @@ export class AuthoritativeResolver extends DnsResolver {
         }
       });
 
-      // A server that closes mid-frame never finishes it, so fail now rather
-      // than wait out the timeout.
+      // A server that closes before a complete frame never finishes it, so
+      // fail now rather than wait out the timeout.
       socket.on('end', () => {
         cleanup();
+
         reject(
           new Error('TCP connection closed before a full DNS response arrived'),
         );
@@ -557,9 +578,9 @@ export class AuthoritativeResolver extends DnsResolver {
     if (edns.rejected) request = { ...request, plainDns: true };
     let udpResponse = await sendUdp(request);
 
-    // A server without EDNS may still answer plain DNS, so this and later
-    // attempts of the request go without it. DNSSEC needs the DO bit, so it
-    // gets no plain retry.
+    // A server without EDNS may still answer plain DNS, so the query goes again
+    // without it, as do the request's later attempts. DNSSEC needs the DO bit,
+    // so it gets no plain retry.
     if (rejectsEdns(udpResponse) && !request.dnssecOk && !edns.rejected) {
       edns.rejected = true;
       request = { ...request, plainDns: true };
@@ -586,7 +607,7 @@ export class AuthoritativeResolver extends DnsResolver {
       Promise.all(
         keys.map(async (request) => {
           const retries: string[] = [];
-          // Shared by this request's retries but not per server: each other
+          // Shared by this request's attempts but not per server: each other
           // name or type sent to a server rejecting EDNS pays one more round
           // trip first. Key it by nameserver if that shows up.
           const edns = { rejected: false };
@@ -633,6 +654,7 @@ export class AuthoritativeResolver extends DnsResolver {
     const pending = walk.send(domain, recordType, nameserver, () =>
       this.requestLoader.load(loaderKey),
     );
+
     if (pending === 'loop') return { failure: 'DNS referral loop detected' };
 
     if (pending === 'exhausted')
@@ -651,10 +673,10 @@ export class AuthoritativeResolver extends DnsResolver {
     }
   }
 
-  // Zone cut -> public IPs referred to in this instance's walks: later names
-  // under a known cut start there, as the DataLoader key (the final name) can't
-  // share those hops. First writer wins and only suffixes of the queried name
-  // are cached, so a deeper, less-trusted server can't overwrite its parents'.
+  // Zone cut -> public IPs from referrals, so later names under a known cut
+  // start there (the DataLoader keys on the final name). Only the two methods
+  // below write it: first writer wins and only suffixes of the queried name are
+  // cached, so a deeper, less-trusted server can't overwrite its parents'.
   private delegationCache = new Map<string, string[]>();
 
   // release and replace act only while the entry is still this referral's, so
@@ -695,6 +717,7 @@ export class AuthoritativeResolver extends DnsResolver {
     for (let i = start; i < labels.length; i++) {
       const zone = labels.slice(i).join('.');
       const ips = this.delegationCache.get(zone);
+
       if (ips)
         return { zone, ips, evict: () => this.delegationCache.delete(zone) };
     }
@@ -720,6 +743,7 @@ export class AuthoritativeResolver extends DnsResolver {
       nameservers && nameservers.length
         ? nameservers
         : (cached?.ips ?? (await this.getRootServers()).slice(0, 4));
+
     const zone = (nameservers?.length ? delegatedZone : cached?.zone) || '.';
 
     if (cached) {
@@ -730,6 +754,7 @@ export class AuthoritativeResolver extends DnsResolver {
     }
 
     const wantName = toCanonicalDnsName(domain);
+
     const probeType =
       walk.probes && probesZone(domain, recordType, zone)
         ? PROBE_TYPE
@@ -739,8 +764,9 @@ export class AuthoritativeResolver extends DnsResolver {
     const failedNameservers: string[] = [];
     let unsupportedRrsigCount = 0;
 
-    // The trace leading up to an accepted response. `asked` is the type it
-    // answers: the probe's for a shared referral or NXDOMAIN.
+    // The trace leading up to an accepted response, the adopted lastResort or
+    // the parent-delegation fallback. `asked` is the type it answers: the
+    // probe's for a shared referral or NXDOMAIN.
     const buildAcceptedTrace = (
       candidate: string,
       { truncated, retries }: DnsResponse,
@@ -792,23 +818,26 @@ export class AuthoritativeResolver extends DnsResolver {
     };
 
     // Fallback candidates start only while the deadline allows:
-    // - A blackholed server costs 2s (~8s serially for 4), one stalling over TCP
-    //   after a truncated reply up to 6s (7s after an EDNS rejection).
+    // - A blackholed server costs 2s (~8s serially for 4), one stalling over
+    //   TCP after a truncated reply up to 6s (7s after an EDNS rejection).
     // - Fast failures (REFUSED, quick rejects) still reach every server unless
     //   slower ones before them spent the deadline.
-    // - The first candidate always gets its full budget, so a step past the
-    //   deadline still progresses; a skip as a loop or already-failed request
-    //   counts as its failure. So at most MAX_CANDIDATES_PER_WALK retry budgets,
-    //   with the walk's hard timeout as the backstop for adversarial chains.
+    // - The first candidate skips the deadline check, so a step past the
+    //   deadline still progresses unless the request cap is spent. A skip as a
+    //   loop or an already-failed request counts as its failure.
+    // - So a walk spends at most MAX_CANDIDATES_PER_WALK retry budgets; its
+    //   hard timeout is the backstop for adversarial chains.
     for (const candidate of candidateNameservers) {
       if (failedNameservers.length > 0 && walk.pastDeadline) {
         failedNameservers.push(
           `${candidate}: skipped, fallback deadline exceeded`,
         );
+
         break;
       }
 
       const { asked, sent } = await query(candidate);
+
       if ('failure' in sent) {
         failedNameservers.push(`${candidate}: ${sent.failure}`);
         if (sent.exhausted) break;
@@ -817,23 +846,28 @@ export class AuthoritativeResolver extends DnsResolver {
 
       const result = sent;
       const verdict = classifyCandidateResponse(result.packet, wantName);
+
       const retried = result.retries.length
         ? ` after ${result.retries.length} failed attempts (${result.retries.join('; ')})`
         : '';
 
       if (verdict.kind === 'rcode-error') {
         failedNameservers.push(`${candidate}: DNS ${verdict.rcode}${retried}`);
+
         if (verdict.rcode === 'REFUSED' || verdict.rcode === 'NOTIMP') {
           unsupportedRrsigCount++;
         }
+
         continue;
       }
 
       if (verdict.kind === 'deferred') {
         lastResort ??= { result, candidate };
+
         failedNameservers.push(
           `${candidate}: non-authoritative answer, deferred${retried}`,
         );
+
         continue;
       }
 
@@ -841,6 +875,7 @@ export class AuthoritativeResolver extends DnsResolver {
         failedNameservers.push(
           `${candidate}: lame response (no relevant answer, not authoritative)${retried}`,
         );
+
         continue;
       }
 
@@ -848,6 +883,7 @@ export class AuthoritativeResolver extends DnsResolver {
       // referral moves on to the next candidate, which may delegate
       // differently: a broken referral must not mask a healthy sibling.
       const acceptedTrace = buildAcceptedTrace(candidate, result, asked);
+
       try {
         return await this.resolveAcceptedResponse({
           packet: result.packet,
@@ -870,6 +906,7 @@ export class AuthoritativeResolver extends DnsResolver {
         // that dropped the zone) still has this parent's delegation, adopted
         // only if the whole walk fails.
         const cut = toCanonicalDnsName(zone);
+
         if (recordType === 'NS' && (!cut || wantName.endsWith(`.${cut}`))) {
           const delegation = result.packet.authorities?.filter(
             (answer): answer is RawAnswer =>
@@ -893,9 +930,9 @@ export class AuthoritativeResolver extends DnsResolver {
     }
 
     // A failed cached delegation may be stale (e.g. replaced mid-request), so
-    // it gets one re-walk from the root ahead of lastResort, whose deferred
-    // answer would mask the healthy server that walk finds. Out of steps, the
-    // walk ends below, still without lastResort.
+    // it is re-walked from the deepest cut still cached or the root, ahead of
+    // lastResort, whose deferred answer would mask the healthy server that walk
+    // finds. Out of steps, the walk ends below, still without lastResort.
     if (cached) {
       // A timed-out walk only finishes sent requests, so it leaves the
       // delegation to the page's other walks.
@@ -1004,8 +1041,8 @@ export class AuthoritativeResolver extends DnsResolver {
   }): Promise<WalkResult> {
     // Only records the queried name owns (any type, e.g. a CNAME) make an
     // answer terminal; one of only unrelated records (glue a quirky server
-    // promoted) is no empty answer and goes on to the referral handling. Names
-    // compare caseless, or a zone echoing another case reads as unsigned.
+    // promoted) is not an empty answer and goes on to the referral handling.
+    // Names compare caseless, or a zone echoing another case reads as unsigned.
     if (
       packet.answers?.some(
         (answer) => toCanonicalDnsName(answer.name) === wantName,
@@ -1040,10 +1077,13 @@ export class AuthoritativeResolver extends DnsResolver {
       };
     }
 
-    // An authoritative denial is final only from a zone at or below this cut
-    // that holds the name (not a lame server's), or as an NXDOMAIN without SOA.
-    // Not a DS denial by the child (SOA at the name; DS lives in the parent),
-    // even via a parent hosting it. Others go on to their NS, or end empty.
+    // Final authoritative denials:
+    // - From an SOA owner at or below this cut that holds the name (not a lame
+    //   server's), but not the child's DS denial (SOA at the name; DS lives in
+    //   the parent), even via a parent hosting it.
+    // - An NXDOMAIN without SOA; a NODATA without SOA is not final.
+    // - Others follow their NS, are rejected as a loop so a sibling is tried,
+    //   or end empty.
     const soa = packet.authorities?.find((answer) => answer.type === 'SOA');
     const soaZone = soa && toCanonicalDnsName(soa.name);
     const cut = toCanonicalDnsName(zone);
@@ -1059,10 +1099,10 @@ export class AuthoritativeResolver extends DnsResolver {
       return { answers: [], trace, rcode: packet.rcode, zone };
     }
 
-    // Referrals are validated before they are followed: a delegated zone's
-    // owner could otherwise aim the walk at loopback or RFC 1918 addresses
-    // (SSRF). Only in-bailiwick NS count, so an upward referral (a lame server
-    // pointing at the root) or a foreign zone's NS and glue cannot steer it.
+    // Only in-bailiwick NS steer the walk, not an upward referral (a lame
+    // server pointing at the root) or a foreign zone's NS and glue. Unchecked,
+    // a referral would let a delegated zone's owner aim the walk at loopback or
+    // RFC 1918 addresses (SSRF).
     const redirects = [
       ...(packet.authorities || []),
       ...(packet.additionals || []),
@@ -1077,16 +1117,17 @@ export class AuthoritativeResolver extends DnsResolver {
     if (nsRedirects.length) {
       const currentZone = toCanonicalDnsName(zone);
       const nextZone = toCanonicalDnsName(nsRedirects[0].name);
+
       // A referral must descend: repeating a cut, even with other servers, or
       // going up cannot resolve the query.
       if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
         throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
       }
 
-      // Out-of-bailiwick glue is accepted, or bootstrapping goes circular: root
-      // glue for com names a.gtld-servers.net, and most zones use third-party
-      // DNS (ns-1.awsdns-01.org for example.com). isPublicIp is the SSRF
+      // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.
+      // Out-of-bailiwick glue counts, or bootstrapping goes circular: com's
+      // root glue is a.gtld-servers.net; most zones use third-party DNS.
       const delegatedNsNames = new Set(
         nsRedirects.map((r) => toCanonicalDnsName(r.data)),
       );
@@ -1129,16 +1170,18 @@ export class AuthoritativeResolver extends DnsResolver {
           // for the page's other walks and tries nothing more.
           if (walk.timedOut) throw error;
 
-          // Resolve the cut's NS names, skipping sent glue so none gets cached:
+          // Glue failing here or deeper falls back to the cut's NS names:
+          // - Sent glue is skipped so the fallback never caches it; the walk
+          //   may have sent it the probe, its own question or both.
           // - Glue may cover only some NS (whu.edu glues one dead server).
-          // - Names with unsent glue (none, or cut by a cap or the deadline) go
-          //   first, the rest last in case their glue is stale.
-          // - Sent glue may have had the probe, the own question or both.
-          // - It also runs after a deeper failure, re-asking this cut's other
-          //   servers and re-resolving fully sent names: one more retry budget
-          //   per zone when a provider's own zone sits on the same dead hosts.
-          //   Checking what sent glue answered, and skipping servers that timed
-          //   out under another name, would narrow both.
+          // - Names without glue, or with some left unsent by the four-address
+          //   cap, the request cap or the deadline, go first; the rest last in
+          //   case their glue is stale.
+          // - Re-asking this cut's other servers and re-resolving fully sent
+          //   names costs one more retry budget per zone when a provider's own
+          //   zone sits on the same dead hosts.
+          // - Checking what sent glue answered, and skipping servers that timed
+          //   out under another name, would narrow that.
           const sent = walk.filterQueried(
             domain,
             [recordType, PROBE_TYPE],
@@ -1203,8 +1246,9 @@ export class AuthoritativeResolver extends DnsResolver {
     return { answers: [], trace, rcode: packet.rcode, zone };
   }
 
-  // Throws when no NS name resolves to a public IP, so the caller can try the
-  // next sibling.
+  // Follows a referral without glue, or whose glue failed, through its NS
+  // names' public IPs, minus the `failed` glue, which the fallback must not
+  // cache. Throws when that fails, so the caller can try the next sibling.
   private async followReferralViaNsLookup({
     nsRedirects,
     failed = [],
@@ -1234,6 +1278,7 @@ export class AuthoritativeResolver extends DnsResolver {
     // records its addresses before resolving, so siblings as fast as the
     // winner are already collected as fallbacks.
     const resolvedSets: string[][] = [];
+
     const lookups = nsRedirects.slice(0, 4).map(async (ns) => {
       try {
         const resolved = await this.fetchRecordsRaw({
@@ -1249,6 +1294,7 @@ export class AuthoritativeResolver extends DnsResolver {
         const ips = resolved.answers
           .map((a) => this.formatRecord(a))
           .filter((ip) => isPublicIp(ip) && !failed.includes(ip));
+
         if (!ips.length) throw new Error(`no usable address (${ns.data})`);
 
         resolvedSets.push(ips);
@@ -1288,10 +1334,10 @@ export class AuthoritativeResolver extends DnsResolver {
         walk: walk.descend(),
       });
     } catch (error) {
-      // The race only avoided stalling, and its winner just failed: wait for
-      // the straggling siblings (bounded by the request budget, not the
-      // deadline) and retry once with addresses not yet tried, replacing this
-      // referral's cache entry.
+      // Retry once with addresses outside the failed first attempt's, once the
+      // straggling siblings settle (bounded by the request budget, not the
+      // deadline): the race only avoided stalling. They replace the cache entry
+      // only while this referral still owns it.
       await Promise.allSettled(lookups);
 
       // A timed-out walk only finishes sent requests: its cached address may
@@ -1301,6 +1347,7 @@ export class AuthoritativeResolver extends DnsResolver {
       const late = [...new Set(resolvedSets.flat())]
         .filter((ip) => !tried.includes(ip))
         .slice(0, 4);
+
       if (!late.length) throw error;
 
       delegation.replace(late);
@@ -1336,6 +1383,7 @@ export class AuthoritativeResolver extends DnsResolver {
     recordType: RecordType,
   ): Promise<WalkResult> {
     const timeoutMs = this.options.timeoutMs ?? WALK_TIMEOUT_MS;
+
     return WalkContext.run<DnsResponse, WalkResult>(
       (walk) => this.fetchRecordsRaw({ domain, recordType, walk }),
       this.options.fallbackDeadlineMs,
