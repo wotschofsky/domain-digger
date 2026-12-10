@@ -48,6 +48,7 @@ describe('lookup header', () => {
   // landing URL's params
   const render = async (params: { domain?: string }) => {
     const onLookup = 'domain' in params;
+
     await act(async () =>
       root.render(
         <PathParamsContext.Provider value={params}>
@@ -64,8 +65,9 @@ describe('lookup header', () => {
     );
   };
 
-  it('renders nothing while hidden on a page without a domain', async () => {
+  it('renders nothing instead of throwing while hidden on a page without a domain', async () => {
     await render({ domain: 'example.com' });
+
     expect(container.querySelector('h1')?.textContent).toContain('example.com');
 
     await render({});

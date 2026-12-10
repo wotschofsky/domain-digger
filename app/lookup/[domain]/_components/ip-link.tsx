@@ -22,6 +22,7 @@ export const IpLink: FC<IpLinkProps> = ({ value }) => {
   const { reportEvent } = useAnalytics();
 
   const [isOpen, setOpen] = useState(false);
+
   const open = () => {
     setOpen(true);
     reportEvent('IP Details: Open', { ip: value });

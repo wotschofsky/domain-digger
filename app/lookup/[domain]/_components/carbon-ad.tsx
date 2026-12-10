@@ -40,22 +40,27 @@ const CarbonAd: FC<CarbonAdProps> = ({ className, onBlocked, onShown }) => {
     const container = containerRef.current;
     if (!container || !isDesktop) return;
 
-    // Carbon inserts an ad for every response it gets and cancels nothing.
-    // Moving the tag into a new slot refreshes even if an earlier request is
-    // still pending, so two ads can land. Carbon's policy allows one.
     let adSeen = false;
+
     // An ad can already be in place when the slot returns from a hidden route
     const checkVisible = () => {
       if (!container.querySelector<HTMLElement>('#carbonads')?.offsetHeight) {
         return;
       }
+
       adSeen = true;
+
       if (!adShown) {
         adShown = true;
         onShown();
       }
     };
+
     checkVisible();
+
+    // Carbon inserts an ad for every response it gets and cancels nothing.
+    // Moving the tag into a new slot refreshes even if an earlier request is
+    // still pending, so two ads can land. Carbon's policy allows one.
     const observer = new MutationObserver(() => {
       checkVisible();
       container
@@ -72,7 +77,9 @@ const CarbonAd: FC<CarbonAdProps> = ({ className, onBlocked, onShown }) => {
         '//cdn.carbonads.com/carbon.js?serve=CWBI62QJ&placement=diggertools&format=cover';
       script.id = '_carbonads_js';
     }
+
     script.onerror = () => onBlocked('script');
+
     if (script.parentNode !== container) {
       container.appendChild(script);
       // Moving the tag doesn't run it again, so ask Carbon for an ad directly
@@ -120,6 +127,7 @@ export const CarbonAdRail: FC = () => {
   // Gives the results their full width back when no ad shows up
   const [blocked, setBlocked] = useState(adBlocked);
   const { reportEvent } = useAnalytics();
+
   const handleBlocked = useCallback(
     (reason: 'script' | 'no-ad') => {
       // The script can still fail after the timer gave up, and every rail
@@ -131,6 +139,7 @@ export const CarbonAdRail: FC = () => {
     },
     [reportEvent],
   );
+
   const handleShown = useCallback(
     () => reportEvent('Carbon Ad: Show', {}),
     [reportEvent],

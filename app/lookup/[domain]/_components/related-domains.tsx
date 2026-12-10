@@ -42,6 +42,7 @@ export const RelatedDomains: FC<RelatedDomainsProps> = ({
   // Stay on the current tab and keep its resolver selection
   const selectedSegment = useSelectedLayoutSegment();
   const searchParams = useSearchParams();
+
   const tabPath =
     LOOKUP_FEATURES.find((f) => f.segment === selectedSegment)?.path ?? '';
 

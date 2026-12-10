@@ -11,7 +11,7 @@ import { useAnalytics } from '@/lib/analytics';
 export const ShareButton: FC = () => {
   const { reportEvent } = useAnalytics();
 
-  const onClick = () => {
+  const handleClick = () => {
     reportEvent('Share: Click', {
       url: window.location.pathname + window.location.search,
     });
@@ -32,7 +32,7 @@ export const ShareButton: FC = () => {
       className="px-3"
       variant="outline"
       size="lg"
-      onClick={onClick}
+      onClick={handleClick}
       aria-label="Share"
     >
       <Share2Icon />

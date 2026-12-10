@@ -36,6 +36,7 @@ export const StackedRecord: FC<StackedRecordProps> = ({
         const normalizedMatch = match.endsWith('.')
           ? match.slice(0, -1)
           : match;
+
         return <DomainLink domain={normalizedMatch} />;
       },
     );

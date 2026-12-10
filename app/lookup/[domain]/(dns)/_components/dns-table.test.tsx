@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DnsTable } from './dns-table';
 
 describe('partial DNS results', () => {
-  it('renders available records alongside an explicit warning for failed types', () => {
+  it('names each failed record type in a warning and still renders the records that resolved', () => {
     const markup = renderToStaticMarkup(
       <DnsTable
         subvalues={{}}
@@ -33,8 +33,10 @@ describe('partial DNS results', () => {
         }}
       />,
     );
+
     const container = document.createElement('div');
     container.innerHTML = markup;
+
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'PTR:',
     );

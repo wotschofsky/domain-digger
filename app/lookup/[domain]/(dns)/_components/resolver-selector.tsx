@@ -26,7 +26,7 @@ const ProviderSelector: FC<ProviderSelectorProps> = ({ initialValue }) => {
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const onValueChange = (value: string) => {
+  const handleValueChange = (value: string) => {
     const current = new URLSearchParams(Array.from(searchParams.entries()));
 
     if (!value || value === 'authoritative') {
@@ -47,7 +47,7 @@ const ProviderSelector: FC<ProviderSelectorProps> = ({ initialValue }) => {
 
       <Select
         defaultValue={initialValue || 'authoritative'}
-        onValueChange={onValueChange}
+        onValueChange={handleValueChange}
       >
         <SelectTrigger>
           <SelectValue placeholder="Resolver" />
@@ -78,7 +78,7 @@ const LocationSelector: FC<LocationSelectorProps> = ({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const onValueChange = (value: string) => {
+  const handleValueChange = (value: string) => {
     const current = new URLSearchParams(Array.from(searchParams.entries()));
 
     if (!value || value === 'auto') {
@@ -99,7 +99,7 @@ const LocationSelector: FC<LocationSelectorProps> = ({
 
       <Select
         defaultValue={initialValue || 'auto'}
-        onValueChange={onValueChange}
+        onValueChange={handleValueChange}
         disabled={disabled}
       >
         <SelectTrigger>

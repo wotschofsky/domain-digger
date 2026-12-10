@@ -14,7 +14,9 @@ type OGImageProps = {
   }>;
 };
 
-export const handler = async ({ params: paramsPromise }: OGImageProps) => {
+export const renderOpenGraphImage = async ({
+  params: paramsPromise,
+}: OGImageProps) => {
   const params = await paramsPromise;
 
   const [interRegularFont, interBoldFont, globeImage] = await Promise.all([
@@ -192,4 +194,4 @@ export const handler = async ({ params: paramsPromise }: OGImageProps) => {
   );
 };
 
-export default handler;
+export default renderOpenGraphImage;

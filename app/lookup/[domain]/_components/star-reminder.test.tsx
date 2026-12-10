@@ -43,7 +43,7 @@ const advance = (ms: number) =>
 
 const getDialog = () => document.querySelector('[role="alertdialog"]');
 
-it('keeps the initial deadline across remounts and waits after dismissal', async () => {
+it('keeps the 2-minute first deadline across remounts and returns 7 days after a dismissal', async () => {
   await act(async () => root.render(<StarReminder />));
   await advance(90_000);
   expect(getDialog()).toBeNull();
@@ -55,9 +55,11 @@ it('keeps the initial deadline across remounts and waits after dismissal', async
   expect(reportEvent.mock.calls).toEqual([['Star Reminder: Show', {}]]);
 
   await advance(5_000);
+
   const skip = Array.from(
     getDialog()!.querySelectorAll<HTMLButtonElement>('button'),
   ).find((button) => button.textContent === 'Skip')!;
+
   await act(async () => skip.click());
   expect(getDialog()).toBeNull();
   expect(reportEvent).toHaveBeenLastCalledWith('Star Reminder: Suppress', {});
