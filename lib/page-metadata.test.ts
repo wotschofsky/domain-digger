@@ -19,8 +19,7 @@ describe('getPageMetadata', () => {
     });
   });
 
-  // A title key, even undefined, replaces the root layout's title
-  it('leaves the title to the root layout when none is given', () => {
+  it('sets no title key without a title, as even an undefined one replaces the root layout title', () => {
     expect(getPageMetadata({ url: '/' })).toEqual({
       openGraph: { url: '/' },
       alternates: { canonical: '/' },

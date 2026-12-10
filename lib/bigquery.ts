@@ -48,6 +48,7 @@ export const insertRows = async ({
 
   if (!response.ok) {
     const errorBody = await response.text();
+
     throw new UserFacingError(
       {
         title: 'BigQuery is unavailable',
@@ -115,6 +116,7 @@ export const query = async <T extends Record<string, unknown>>({
 
   if (!response.ok) {
     const errorBody = await response.text();
+
     throw new UserFacingError(
       {
         title: 'BigQuery is unavailable',

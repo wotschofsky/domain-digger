@@ -6,7 +6,7 @@ import type { FC } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import { LOOKUP_FEATURES, withResolverParams } from '@/lib/lookup-features';
+import { keepResolverParams, LOOKUP_FEATURES } from '@/lib/lookup-features';
 import { isWildcardDomain } from '@/lib/utils';
 
 type RelatedDomainsProps = {
@@ -56,7 +56,7 @@ export const RelatedDomains: FC<RelatedDomainsProps> = ({
           aria-label={`Results for ${domain}`}
         >
           <Link
-            href={withResolverParams(
+            href={keepResolverParams(
               `/lookup/${domain}${tabPath}`,
               searchParams.toString(),
             )}
