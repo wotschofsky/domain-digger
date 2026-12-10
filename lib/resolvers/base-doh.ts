@@ -73,6 +73,7 @@ export abstract class BaseDoHResolver extends DnsResolver {
 
     if (!response.ok) {
       const retryable = response.status === 429 || response.status >= 500;
+
       throw new UserFacingError(
         {
           title: 'DNS resolver is unavailable',
@@ -120,6 +121,7 @@ export abstract class BaseDoHResolver extends DnsResolver {
     type: RecordType,
   ): Promise<DoHResolverResponse> {
     const { failure, ...response } = await this.query(domain, type);
+
     if (failure) {
       throw new UserFacingError(INCOMPLETE_LOOKUP_ERROR, {
         cause: new Error(failure),

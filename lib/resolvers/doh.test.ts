@@ -70,6 +70,7 @@ describe.each([
     expect(url.searchParams.getAll('name')).toEqual([
       'example.com&name=other.example',
     ]);
+
     expect(url.searchParams.get('type')).toBe('TXT');
   });
 });

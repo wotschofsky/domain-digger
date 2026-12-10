@@ -22,14 +22,14 @@ describe('getResolverFromName', () => {
     expect(resolver).toBeInstanceOf(AuthoritativeResolver);
   });
 
-  it('routes "cloudflare" with a location through the internal route of that region', () => {
+  it('picks the internal resolver of that region for "cloudflare" with a location', () => {
     const resolver = getResolverFromName('cloudflare', 'sfo1');
     expect(resolver).toBeInstanceOf(InternalDoHResolver);
     expect(resolver).toHaveProperty('resolver', 'cloudflare');
     expect(resolver).toHaveProperty('location', 'sfo1');
   });
 
-  it('routes "google" with a location through the internal route of that region', () => {
+  it('picks the internal resolver of that region for "google" with a location', () => {
     const resolver = getResolverFromName('google', 'iad1');
     expect(resolver).toBeInstanceOf(InternalDoHResolver);
     expect(resolver).toHaveProperty('resolver', 'google');

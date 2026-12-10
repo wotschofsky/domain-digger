@@ -12,7 +12,6 @@ vi.mock('@/env', () => ({
   env: { SITE_URL: 'https://example.com', INTERNAL_API_SECRET: 'secret' },
 }));
 
-// The DoH answer for each record type, keyed by type name.
 const upstream: Record<string, object> = {};
 
 describe('internal resolve route', () => {
@@ -36,6 +35,7 @@ describe('internal resolve route', () => {
       Status: 0,
       Answer: [{ name: 'example.com', type: 1, TTL: 300, data: '192.0.2.1' }],
     };
+
     upstream.AAAA = { Status: 2 };
 
     const results = await new InternalDoHResolver(
@@ -46,6 +46,7 @@ describe('internal resolve route', () => {
     expect(results.A.records.map((record) => record.data)).toEqual([
       '192.0.2.1',
     ]);
+
     expect(results.AAAA).toEqual({
       records: [],
       trace: [],
@@ -58,6 +59,7 @@ describe('internal resolve route', () => {
       Status: 0,
       Answer: [{ name: 'example.com', type: 1, TTL: 300, data: '192.0.2.1' }],
     };
+
     upstream.RRSIG = { Status: 2 };
 
     const results = await new InternalDoHResolver(
@@ -89,6 +91,7 @@ describe('internal resolve route', () => {
     ).resolveRecordTypes('example.com', ['A', 'AAAA']);
 
     await expect(lookup).rejects.toBeInstanceOf(UserFacingError);
+
     await expect(lookup).rejects.toMatchObject({
       payload: INCOMPLETE_LOOKUP_ERROR,
     });

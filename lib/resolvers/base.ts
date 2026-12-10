@@ -69,6 +69,7 @@ export abstract class DnsResolver {
     if (firstFailure && !hasRecords) throw firstFailure.reason;
 
     const response: ResolverMultiResponse = {};
+
     for (const [index, result] of results.entries()) {
       if (result.status === 'fulfilled') {
         response[types[index]] = result.value;

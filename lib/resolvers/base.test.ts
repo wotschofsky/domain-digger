@@ -25,7 +25,6 @@ class MockResolver extends DnsResolver {
   }
 }
 
-// Resolves each type to its listed values, or rejects with its error.
 class FakeResolver extends DnsResolver {
   constructor(
     private readonly outcomes: Partial<Record<RecordType, string[] | Error>>,
@@ -104,7 +103,7 @@ describe('DnsResolver', () => {
       expect(resolvedKeys.toSorted()).toEqual(expectedKeys.toSorted());
     });
 
-    it('resolves only the requested types', async () => {
+    it('returns only the requested types', async () => {
       const resolver = new MockResolver();
 
       const resolvedRecords = await resolver.resolveRecordTypes('example.com', [

@@ -29,16 +29,16 @@ blocked.addSubnet('fe80::', 10, 'ipv6'); // link-local
 blocked.addSubnet('ff00::', 8, 'ipv6'); // multicast
 
 /**
- * True only for a publicly routable IPv4 or IPv6 address, so an
- * attacker-controlled DNS referral cannot make the authoritative resolver send
- * DNS traffic to internal hosts.
+ * True only for a valid IP outside the ranges blocked above. The authoritative
+ * resolver drops nameserver addresses from a referral (glue or a resolved NS
+ * name) that fail it, so an attacker-controlled referral cannot point it there.
  */
 export const isPublicIp = (ip: string): boolean => {
   const version = isIP(ip);
   if (!version) return false;
   if (version === 4) return !blocked.check(ip, 'ipv4');
 
-  // The IPv4 check catches IPv4-mapped addresses like ::ffff:10.0.0.1:
-  // BlockList.check coerces them to their IPv4 form.
+  // The ipv6 check also matches IPv4-mapped addresses (::ffff:10.0.0.1)
+  // against the IPv4 ranges; the ipv4 check never matches an IPv6 address.
   return !blocked.check(ip, 'ipv6') && !blocked.check(ip, 'ipv4');
 };

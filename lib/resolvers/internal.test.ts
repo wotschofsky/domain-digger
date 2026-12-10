@@ -4,6 +4,7 @@ import type { ResolverMultiResponse, ResolverResponse } from './base';
 import { InternalDoHResolver } from './internal';
 
 const fetchMock = vi.fn();
+
 vi.mock('@/env', () => ({
   env: {
     SITE_URL: 'https://example.com',
@@ -21,17 +22,20 @@ describe('InternalDoHResolver', () => {
 
   it("asks the region's route with the shared secret and returns its answer", async () => {
     const resolver = new InternalDoHResolver('cdg', 'google');
+
     const summary: ResolverResponse = {
       records: [
         { name: 'example.com', type: 'A', TTL: 300, data: '192.168.1.1' },
       ],
       trace: ['DNS lookup'],
     };
+
     fetchMock.mockResolvedValue(Response.json({ A: summary }));
 
     const result = await resolver.resolveRecordType('example.com', 'A');
 
     expect(result).toEqual(summary);
+
     expect(fetch).toHaveBeenCalledWith(
       new URL(
         'https://example.com/api/internal/resolve/cdg?resolver=google&type=A&domain=example.com',
@@ -45,8 +49,9 @@ describe('InternalDoHResolver', () => {
     );
   });
 
-  it("reads an HTTP error without a payload as the region's resolver being unavailable", async () => {
+  it('names the region in the error when its route fails without a payload', async () => {
     const resolver = new InternalDoHResolver('lhr', 'alibaba');
+
     fetchMock.mockResolvedValue(
       new Response(null, {
         status: 500,
@@ -59,8 +64,9 @@ describe('InternalDoHResolver', () => {
     ).rejects.toThrow(/DNS resolver \(lhr\)/);
   });
 
-  it('asks for every type in one request', async () => {
+  it("puts every requested type in the route's URL and returns its answers", async () => {
     const resolver = new InternalDoHResolver('hkg', 'cloudflare');
+
     const mockRecords: ResolverMultiResponse = {
       A: {
         records: [
@@ -73,6 +79,7 @@ describe('InternalDoHResolver', () => {
         trace: ['IPv6 lookup'],
       },
     };
+
     fetchMock.mockResolvedValue(Response.json(mockRecords));
 
     const records = await resolver.resolveRecordTypes('example.com', [
@@ -81,6 +88,7 @@ describe('InternalDoHResolver', () => {
     ]);
 
     expect(records).toEqual(mockRecords);
+
     expect(fetch).toHaveBeenCalledWith(
       new URL(
         'https://example.com/api/internal/resolve/hkg?resolver=cloudflare&type=A&type=AAAA&domain=example.com',

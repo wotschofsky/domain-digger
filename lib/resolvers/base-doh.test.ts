@@ -36,7 +36,7 @@ describe('BaseDoHResolver', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('reads answers of the asked type as records, fetched uncached', async () => {
+  it('reads an answer of the requested type as a record, fetched uncached', async () => {
     fetchMock.mockResolvedValue({
       ok: true,
       json: () => Promise.resolve(mockDoHResponse([{ type: 1 }])),
@@ -57,6 +57,7 @@ describe('BaseDoHResolver', () => {
       ],
       trace: ['HTTPS GET https://dns.google/resolve -> answer: data'],
     });
+
     expect(fetchMock).toHaveBeenCalledWith(
       new URL('https://dns.google/resolve?name=example.com&type=A'),
       expect.objectContaining({ cache: 'no-store' }),
@@ -79,7 +80,7 @@ describe('BaseDoHResolver', () => {
     });
   });
 
-  it('fails the lookup with a user-facing error on an HTTP error', async () => {
+  it('fails the lookup on an HTTP error with a DNS resolver message', async () => {
     fetchMock.mockResolvedValue({
       ok: false,
       status: 500,
@@ -155,6 +156,7 @@ describe('BaseDoHResolver', () => {
     const result = await resolver.resolveAnswers('example.com', 'CNAME');
 
     expect(result.rcode).toBe(3);
+
     expect(result.answers).toEqual([
       { name: 'example.com', type: 5, TTL: 300, data: 'missing.example.' },
     ]);
@@ -226,6 +228,7 @@ describe('BaseDoHResolver', () => {
     ]);
 
     expect(results.A.records).toHaveLength(1);
+
     expect(results.TXT).toEqual({
       records: [],
       trace: [],
@@ -305,7 +308,7 @@ describe('BaseDoHResolver', () => {
     });
   });
 
-  it('rejects with the transport failure itself, such as an abort', async () => {
+  it("rejects with an error carrying the transport failure's message, such as an abort", async () => {
     fetchMock.mockRejectedValue(new DOMException('Cancelled', 'AbortError'));
     const resolver = new TestDoHResolver();
 

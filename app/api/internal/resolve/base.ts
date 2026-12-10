@@ -83,7 +83,6 @@ export const handleResolveRequest = async (request: Request) => {
     }
   }
 
-  // TODO Clean up this mess
   const resolver =
     resolverName === 'alibaba'
       ? new AlibabaDoHResolver()
