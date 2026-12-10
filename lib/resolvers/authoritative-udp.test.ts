@@ -76,7 +76,7 @@ describe('AuthoritativeResolver UDP transport', () => {
     [false, 0],
     [true, dnsPacket.DNSSEC_OK],
   ])(
-    'advertises a 1232-byte payload, with the DO bit only for DNSSEC (%s)',
+    'advertises a 1232-byte payload, with the DO bit only for DNSSEC (dnssecOk: %s)',
     async (dnssecOk, flags) => {
       server.respond = respondBareFormerrThenAnswer;
 

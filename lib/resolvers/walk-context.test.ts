@@ -34,7 +34,7 @@ describe('WalkContext', () => {
     });
   });
 
-  it('sends each distinct request once, up to 50 per walk', async () => {
+  it('loads at most 50 requests, refuses the 51st and reuses a pending repeat', async () => {
     await run(async (walk) => {
       const load = vi.fn(async () => 'response');
       const first = walk.send('Example.com.', 'A', '192.0.2.1', load);
@@ -109,16 +109,14 @@ describe('WalkContext', () => {
     ).rejects.toThrow('walk failed');
   });
 
-  it('holds a descendant to the deadline of the walk it came from', async () => {
+  it('a fresh walk is not past its deadline; a descendant under a 0 ms one is', async () => {
     await run(async (walk) => {
       expect(walk.pastDeadline).toBe(false);
-
       return '';
     });
 
     await run(async (walk) => {
       expect(walk.descend().pastDeadline).toBe(true);
-
       return '';
     }, 0);
   });

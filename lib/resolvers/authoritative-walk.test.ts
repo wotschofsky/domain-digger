@@ -1114,7 +1114,7 @@ describe('AuthoritativeResolver walk timeout', () => {
               flag_aa: false,
             };
 
-          // ...while the authoritative path arrives after the timeout.
+          // ...while the rest return a referral, and only after the timeout.
           return new Promise<DecodedPacket>((resolve) =>
             setTimeout(
               () =>

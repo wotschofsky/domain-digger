@@ -42,7 +42,7 @@ describe('AuthoritativeResolver partial results', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the A records and fails only the refused PTR lookup, as a retryable warning', async () => {
+  it('keeps the A records and fails only the refused PTR lookup: retryable, logged as a warning', async () => {
     const logWarn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     const logError = vi.spyOn(log, 'error').mockImplementation(() => {});
 

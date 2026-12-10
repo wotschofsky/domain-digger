@@ -382,8 +382,8 @@ describe('AuthoritativeResolver transport policy', () => {
     );
   });
 
-  it('fails a non-RRSIG lookup that every server refuses instead of showing no records', async () => {
-    // REFUSED reads as empty for RRSIG browsing only.
+  it('fails a non-RRSIG lookup that every server refuses instead of returning no records', async () => {
+    // The all-REFUSED-as-empty tolerance is for RRSIG browsing only.
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType }) =>
         buildResponse(domain, recordType, 'REFUSED'),
@@ -570,7 +570,7 @@ describe('AuthoritativeResolver transport policy', () => {
     );
   });
 
-  it('reads a non-AA reply delegating only out of bailiwick as lame: tries the sibling, never its glue', async () => {
+  it('resolves past a non-AA reply delegating only out of bailiwick, never contacting its glue', async () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) =>
         nameserver === '192.0.2.1'
@@ -606,7 +606,8 @@ describe('AuthoritativeResolver transport policy', () => {
   });
 
   it('follows only in-bailiwick public glue from a mixed referral', async () => {
-    // Accepted for its in-bailiwick NS; foreign and private-IP glue are traps.
+    // Accepted for its in-bailiwick NS. Traps: the glue of the evil.org NS and
+    // the private-IP glue for ns1.example.net.
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) =>
         nameserver === '192.0.2.1'
@@ -711,7 +712,6 @@ describe('AuthoritativeResolver transport policy', () => {
   });
 
   it('tries a healthy sibling when a candidate referral fails to resolve', async () => {
-    // A referral whose only server is dead must not abort the lookup.
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1') {
@@ -834,6 +834,7 @@ describe('AuthoritativeResolver transport policy', () => {
               'lame.net',
               '1.1.1.1',
             );
+
           case '9.9.9.9':
             return buildReferral(
               domain,
@@ -842,6 +843,7 @@ describe('AuthoritativeResolver transport policy', () => {
               'ok.net',
               '1.0.0.1',
             );
+
           case '1.0.0.1':
             return {
               ...buildResponse(domain, recordType, 'NOERROR', [
@@ -849,6 +851,7 @@ describe('AuthoritativeResolver transport policy', () => {
               ]),
               flag_aa: true,
             } as DecodedPacket;
+
           default:
             return buildResponse(domain, recordType, 'REFUSED');
         }
@@ -861,7 +864,7 @@ describe('AuthoritativeResolver transport policy', () => {
     expect(ns.records.map((record) => record.data)).toEqual(['ok.net']);
   });
 
-  it('falls back to a non-authoritative answer it deferred when a later referral fails', async () => {
+  it('answers with a non-authoritative reply when the other root refers to a dead server', async () => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '192.0.2.1') {
@@ -1674,8 +1677,6 @@ describe('AuthoritativeResolver transport policy', () => {
   });
 
   it('resolves an NS name whose glue is stale', async () => {
-    // The referral's only glue for ns.example.net is a dead old address;
-    // the name itself now resolves to a healthy one.
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(
       async ({ domain, recordType, nameserver }) => {
         if (nameserver === '8.8.8.8') throw new Error('timeout');
@@ -1961,8 +1962,7 @@ describe('AuthoritativeResolver transport policy', () => {
   });
 
   it('rejects a referral that points back up before using its glue', async () => {
-    // Rejected before any glue fallback: the dead glue is never contacted and a
-    // later lookup under com still resolves.
+    // Rejected before its glue is tried, so the unglued NS is never resolved.
     const buildNs = (zone: string, data: string) => ({
       name: zone,
       type: 'NS' as const,
