@@ -31,6 +31,7 @@ export const generateMetadata = async ({
     force !== undefined && 'force',
     source === 'whois' && 'source=whois',
   ].filter(Boolean);
+
   const suffix = normalizedParams.length
     ? `?${normalizedParams.join('&')}`
     : '';
@@ -52,6 +53,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   const forceWhois = source === 'whois';
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
+
   const result = await lookupRegistrationData(
     lookupTarget,
     forceWhois ? 'whois' : undefined,

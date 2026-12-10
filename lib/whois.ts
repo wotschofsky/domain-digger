@@ -69,7 +69,7 @@ const UNREGISTERED_INDICATORS = [
   'unassignable', // postiglione.sa.it
 ];
 
-export type WhoisOutcome =
+type WhoisOutcome =
   | {
       status: 'registered';
       registrar: string | null;

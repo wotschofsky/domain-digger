@@ -50,11 +50,11 @@ const FAILURE_MESSAGES: Record<LookupFailure, UserFacingErrorPayload> = {
 
 const classifyFailure = (
   rdap: RdapResult['status'],
-  hasNoWhoisServer: boolean,
+  noWhoisServer: boolean,
 ): LookupFailure => {
   if (rdap === 'rate-limited') return 'rate-limited';
 
-  return rdap === 'unsupported' && hasNoWhoisServer ? 'no-source' : 'failed';
+  return rdap === 'unsupported' && noWhoisServer ? 'no-source' : 'failed';
 };
 
 export const lookupRegistration = async (
@@ -120,11 +120,10 @@ const lookupWhoisData = async (
   return responses.length ? { source: 'whois', responses } : null;
 };
 
-// Null when there is nothing to show: the registry does not know the name, or
-// it has no RDAP server and no WHOIS server sent any text. Unlike
-// lookupRegistration, it asks about the name as given, so a caller can force a
-// lookup below the registrable domain. With source 'whois' RDAP is not asked,
-// for a caller that wants the WHOIS servers' own text.
+// Null when there is nothing to show: RDAP does not know the name, or RDAP has
+// no server or was not asked (source 'whois') and no WHOIS server sent any
+// text. Asks about the name as given, so a caller can force a lookup below the
+// registrable domain.
 export const lookupRegistrationData = async (
   domain: string,
   source?: 'whois',
