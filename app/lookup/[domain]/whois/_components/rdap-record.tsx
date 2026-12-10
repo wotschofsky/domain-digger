@@ -36,7 +36,11 @@ const Row: FC<RowProps> = ({ label, children }) => (
   </TableRow>
 );
 
-const Note: FC<{ children: ReactNode }> = ({ children }) => (
+type NoteProps = {
+  children: ReactNode;
+};
+
+const Note: FC<NoteProps> = ({ children }) => (
   <span className="mt-1 block text-xs text-zinc-500 dark:text-zinc-400">
     {children}
   </span>
@@ -59,7 +63,11 @@ const EventRow: FC<EventRowProps> = ({ label, date, now }) => {
   );
 };
 
-const ContactRow: FC<{ contact: RdapContact }> = ({ contact }) => {
+type ContactRowProps = {
+  contact: RdapContact;
+};
+
+const ContactRow: FC<ContactRowProps> = ({ contact }) => {
   const [first, ...rest] = [
     contact.name,
     contact.organization,
@@ -158,7 +166,7 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
               <ul>
                 {record.nameservers.map((nameserver) => (
                   <li key={nameserver}>
-                    <DomainLink domain={nameserver.replace(/\.$/, '')} />
+                    <DomainLink domain={nameserver} />
                   </li>
                 ))}
               </ul>

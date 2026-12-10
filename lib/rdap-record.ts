@@ -76,11 +76,12 @@ export const isRdapDomain = (body: unknown): body is RdapDomain =>
 
 // The registry's own day, which leads an RFC 3339 timestamp and which
 // converting to UTC can move by one. Null for anything else: JavaScript would
-// read "0" as a day in 2000.
+// read "0" as a day in 2000 and roll February 31 over into March.
 export const toDay = (timestamp: string) => {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0];
+  if (!day || isNaN(new Date(timestamp).getTime())) return null;
 
-  return day && !isNaN(new Date(timestamp).getTime()) ? day : null;
+  return new Date(day).toISOString().startsWith(day) ? day : null;
 };
 
 // Registries also send numbers where a string belongs.
@@ -151,10 +152,6 @@ const readContact = (
   };
 };
 
-// Not toText: Node reads a number such as 0 as a date in 2000.
-const readDate = (event: Record<string, unknown>) =>
-  typeof event.eventDate === 'string' ? event.eventDate.trim() : '';
-
 const rankEvent = (action: string) => {
   const rank = [...EVENT_LABELS.keys()].indexOf(action);
 
@@ -165,17 +162,16 @@ const rankEvent = (action: string) => {
 // Some registries send the EPP spelling (clientHold) instead of RDAP's.
 const describeStatus = (status: string): string | null => {
   const name = status.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-  const [, party, restriction] = /^(client|server) (.+)$/.exec(name) ?? [];
+  const [, party, hold, prohibited] =
+    /^(client|server) (?:(hold)|(.+) prohibited)$/.exec(name) ?? [];
   if (!party) return STATUS_DESCRIPTIONS.get(name) ?? null;
 
   const who = party === 'client' ? 'registrar' : 'registry';
-  if (restriction === 'hold') {
+  if (hold) {
     return `The ${who} has taken the domain out of the DNS, so it does not resolve.`;
   }
 
-  const action = PROHIBITED_ACTIONS.get(
-    restriction.replace(/ prohibited$/, ''),
-  );
+  const action = PROHIBITED_ACTIONS.get(prohibited);
 
   return action ? `The ${who} blocks ${action}.` : null;
 };
@@ -205,7 +201,7 @@ export class RdapRecord {
     return listObjects(this.domain.events)
       .map((event) => ({
         action: toText(event.eventAction),
-        date: readDate(event),
+        date: toText(event.eventDate),
       }))
       .filter(({ action, date }) => action && action !== DATABASE_EVENT && date)
       .toSorted((a, b) => rankEvent(a.action) - rankEvent(b.action))
@@ -220,7 +216,7 @@ export class RdapRecord {
       ({ eventAction }) => eventAction === 'registration',
     );
 
-    return registration ? readDate(registration) : '';
+    return toText(registration?.eventDate);
   }
 
   get registrar() {
@@ -262,7 +258,12 @@ export class RdapRecord {
 
   get nameservers() {
     return listObjects(this.domain.nameservers)
-      .map(({ ldhName }) => toText(ldhName).toLowerCase())
+      .map(({ ldhName, unicodeName }) =>
+        (toText(ldhName).toLowerCase() || toText(unicodeName)).replace(
+          /\.$/,
+          '',
+        ),
+      )
       .filter(Boolean);
   }
 

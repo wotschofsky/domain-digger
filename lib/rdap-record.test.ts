@@ -6,24 +6,27 @@ describe('toDay', () => {
   it.each([
     ['2020-06-01T00:00:00+02:00', '2020-06-01'],
     ['2009-02-17', '2009-02-17'],
+    ['unknown', null],
+    ['2020-13-45T00:00:00Z', null],
     // JavaScript reads these as dates the registry never wrote.
     ['0', null],
     ['Feb 17 2009', null],
-    ['2020-13-45T00:00:00Z', null],
-    ['unknown', null],
+    ['2026-02-31T12:00:00Z', null],
   ])('reads %s as %s', (timestamp, day) => {
     expect(toDay(timestamp)).toBe(day);
   });
 });
 
 describe('RdapRecord', () => {
-  it('names a domain by its Unicode form when the registry sends no LDH name', () => {
+  it('names a domain and its name servers by their Unicode form when the registry sends no LDH name', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',
       unicodeName: 'bücher.example',
+      nameservers: [{ unicodeName: 'ns1.bücher.example' }],
     });
 
     expect(record.name).toBe('bücher.example');
+    expect(record.nameservers).toEqual(['ns1.bücher.example']);
   });
 
   it('reads the registrar and the registration date of a gTLD answer', () => {
@@ -107,13 +110,13 @@ describe('RdapRecord', () => {
     expect(record.registrar).toBe('Example Registrar');
   });
 
-  it('has no registration date for a non-string eventDate, which Node would read as 2000', () => {
+  it('reads no day from a numeric eventDate, which JavaScript would read as 2000', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',
       events: [{ eventAction: 'registration', eventDate: 0 }],
     });
 
-    expect(record.registeredAt).toBe('');
+    expect(toDay(record.registeredAt)).toBeNull();
   });
 
   it.each([
@@ -494,6 +497,7 @@ describe('RdapRecord', () => {
     ['pending transfer', 'A transfer to another registrar is in progress.'],
     ['connect', null],
     ['client sneeze prohibited', null],
+    ['client update', null],
     ['constructor', null],
   ])('explains the status %s as %s', (name, description) => {
     const record = new RdapRecord({
