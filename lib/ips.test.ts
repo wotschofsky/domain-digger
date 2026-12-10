@@ -3,89 +3,87 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getIpDetails,
-  ipToDnsName,
-  ipv4ToDnsName,
-  ipv6ToDnsName,
+  getIpDnsName,
+  getIpv4DnsName,
+  getIpv6DnsName,
   lookupReverse,
   normalizeIpEnding,
 } from './ips';
 
-describe('ipv4ToDnsName', () => {
-  // Intentionally omit the trailing root dot: these names are used as DNS query
-  // inputs, not DNS master-file absolute-name presentation strings.
-  it('should convert an IPv4 address to a reverse DNS lookup format', () => {
-    expect(ipv4ToDnsName('8.8.8.8')).toBe('8.8.8.8.in-addr.arpa');
+describe('getIpv4DnsName', () => {
+  // No trailing root dot: these are DNS query inputs, not master-file names.
+  it('builds the in-addr.arpa name of an IPv4 address', () => {
+    expect(getIpv4DnsName('8.8.8.8')).toBe('8.8.8.8.in-addr.arpa');
   });
 
-  it('should reverse non-symmetric IPv4 octets', () => {
-    expect(ipv4ToDnsName('192.0.2.1')).toBe('1.2.0.192.in-addr.arpa');
+  it('reverses the octet order', () => {
+    expect(getIpv4DnsName('192.0.2.1')).toBe('1.2.0.192.in-addr.arpa');
   });
 });
 
-describe('ipv6ToDnsName', () => {
-  // Intentionally omit the trailing root dot: these names are used as DNS query
-  // inputs, not DNS master-file absolute-name presentation strings.
-  it('should convert an IPv6 address to a reverse DNS lookup format', () => {
-    expect(ipv6ToDnsName('2001:db8::1')).toBe(
+describe('getIpv6DnsName', () => {
+  // No trailing root dot: these are DNS query inputs, not master-file names.
+  it('builds the ip6.arpa name of a compressed IPv6 address', () => {
+    expect(getIpv6DnsName('2001:db8::1')).toBe(
       '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should normalize uppercase IPv6 hex digits to lowercase reverse labels', () => {
-    expect(ipv6ToDnsName('2001:DB8::1')).toBe(
+  it('lowercases uppercase hex digits in the reverse labels', () => {
+    expect(getIpv6DnsName('2001:DB8::1')).toBe(
       '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should convert a fully expanded IPv6 address to a reverse DNS lookup format', () => {
-    expect(ipv6ToDnsName('2001:0db8:85a3:0000:0000:8a2e:0370:7334')).toBe(
+  it('builds the ip6.arpa name of a fully expanded IPv6 address', () => {
+    expect(getIpv6DnsName('2001:0db8:85a3:0000:0000:8a2e:0370:7334')).toBe(
       '4.3.3.7.0.7.3.0.e.2.a.8.0.0.0.0.0.0.0.0.3.a.5.8.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should pad short hextets in an uncompressed IPv6 address', () => {
-    expect(ipv6ToDnsName('2001:db8:1:2:3:4:5:6')).toBe(
+  it('pads short hextets of an uncompressed IPv6 address', () => {
+    expect(getIpv6DnsName('2001:db8:1:2:3:4:5:6')).toBe(
       '6.0.0.0.5.0.0.0.4.0.0.0.3.0.0.0.2.0.0.0.1.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should expand :: when it represents exactly one zero hextet', () => {
-    expect(ipv6ToDnsName('2001:db8:0:1::2:3:4')).toBe(
+  it('expands a :: that stands for exactly one zero hextet', () => {
+    expect(getIpv6DnsName('2001:db8:0:1::2:3:4')).toBe(
       '4.0.0.0.3.0.0.0.2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should convert an IPv4-mapped IPv6 address to a reverse DNS lookup format', () => {
-    expect(ipv6ToDnsName('::ffff:192.0.2.128')).toBe(
+  it('converts the dotted tail of an IPv4-mapped address to hextets', () => {
+    expect(getIpv6DnsName('::ffff:192.0.2.128')).toBe(
       '0.8.2.0.0.0.0.c.f.f.f.f.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa',
     );
   });
 
-  it('should convert an IPv4-embedded IPv6 address to a reverse DNS lookup format', () => {
-    expect(ipv6ToDnsName('2001:db8::192.0.2.33')).toBe(
+  it('converts the dotted tail of an IPv4-embedded address to hextets', () => {
+    expect(getIpv6DnsName('2001:db8::192.0.2.33')).toBe(
       '1.2.2.0.0.0.0.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should expand "::" to all-zero hextets', () => {
-    expect(ipv6ToDnsName('::')).toBe(
+  it('expands "::" to all-zero hextets', () => {
+    expect(getIpv6DnsName('::')).toBe(
       '0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa',
     );
   });
 
-  it('should expand a leading "::" prefix', () => {
-    expect(ipv6ToDnsName('::1')).toBe(
+  it('expands a leading "::"', () => {
+    expect(getIpv6DnsName('::1')).toBe(
       '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa',
     );
   });
 
-  it('should expand a trailing "::" suffix', () => {
-    expect(ipv6ToDnsName('2001:db8::')).toBe(
+  it('expands a trailing "::"', () => {
+    expect(getIpv6DnsName('2001:db8::')).toBe(
       '0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 
-  it('should produce exactly 32 nibbles for any valid IPv6 address', () => {
+  it('produces exactly 32 hex nibbles for any valid IPv6 address', () => {
     const inputs = [
       '2001:db8::1',
       '::',
@@ -98,10 +96,13 @@ describe('ipv6ToDnsName', () => {
 
     for (const ip of inputs) {
       expect(isIP(ip), `precondition: ${ip} is a valid IP`).toBe(true);
-      const name = ipv6ToDnsName(ip);
+
+      const name = getIpv6DnsName(ip);
       expect(name.endsWith('.ip6.arpa'), `${ip} -> ${name}`).toBe(true);
+
       const nibbles = name.slice(0, -'.ip6.arpa'.length).split('.');
       expect(nibbles.length, `${ip} -> ${name}`).toBe(32);
+
       for (const nibble of nibbles) {
         expect(nibble, `${ip} -> ${name}`).toMatch(/^[0-9a-f]$/);
       }
@@ -109,24 +110,24 @@ describe('ipv6ToDnsName', () => {
   });
 });
 
-describe('ipToDnsName', () => {
-  it('should convert an IPv4 address to a reverse DNS lookup format', () => {
-    expect(ipToDnsName('8.8.8.8')).toBe('8.8.8.8.in-addr.arpa');
+describe('getIpDnsName', () => {
+  it('routes an IPv4 address to its in-addr.arpa name', () => {
+    expect(getIpDnsName('8.8.8.8')).toBe('8.8.8.8.in-addr.arpa');
   });
 
-  it('should reverse non-symmetric IPv4 octets', () => {
-    expect(ipToDnsName('192.0.2.1')).toBe('1.2.0.192.in-addr.arpa');
+  it('reverses the octets of an IPv4 address', () => {
+    expect(getIpDnsName('192.0.2.1')).toBe('1.2.0.192.in-addr.arpa');
   });
 
-  it('should convert an IPv6 address to a reverse DNS lookup format', () => {
-    expect(ipToDnsName('2001:db8::1')).toBe(
+  it('routes an IPv6 address to its ip6.arpa name', () => {
+    expect(getIpDnsName('2001:db8::1')).toBe(
       '1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa',
     );
   });
 });
 
 describe('getIpDetails', () => {
-  it('should throw a user-facing error for invalid IP addresses', async () => {
+  it('rejects input that is not an IP address with a user-facing error', async () => {
     await expect(getIpDetails('not-an-ip')).rejects.toThrow(
       /Invalid IP address/,
     );
@@ -154,9 +155,8 @@ describe('getIpDetails failure reporting', () => {
     ['reserved range', '0.0.0.0'],
     ['invalid query', '1.1.1.1'],
   ])(
-    'should throw a user-facing error when ip-api fails with %s',
+    'throws a user-facing error when ip-api answers HTTP 200 with status "fail": %s',
     async (message, ip) => {
-      // ip-api answers failures with HTTP 200 and status "fail".
       fetchMock.mockResolvedValue(
         new Response(JSON.stringify({ status: 'fail', message }), {
           status: 200,
@@ -170,7 +170,7 @@ describe('getIpDetails failure reporting', () => {
     },
   );
 
-  it('should return the details when the lookup succeeds', async () => {
+  it('returns the details of a successful lookup', async () => {
     fetchMock.mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -226,6 +226,7 @@ describe('lookupReverse', () => {
       'dns.google',
       'another.dns.google',
     ]);
+
     expect(fetchMock).toHaveBeenCalledWith(
       new URL(
         'https://cloudflare-dns.com/dns-query?name=8.8.8.8.in-addr.arpa&type=PTR',
@@ -249,6 +250,7 @@ describe('lookupReverse', () => {
         statusText: 'Service Unavailable',
       }),
     );
+
     await expect(lookupReverse('8.8.4.4')).rejects.toMatchObject({
       payload: { title: 'DNS resolver is unavailable', retryable: true },
     });
@@ -257,6 +259,7 @@ describe('lookupReverse', () => {
   it('wraps network failures in a user-facing error', async () => {
     const error = new Error('Connection failed');
     fetchMock.mockRejectedValue(error);
+
     await expect(lookupReverse('8.8.4.4')).rejects.toMatchObject({
       payload: { title: "Couldn't reach Cloudflare DNS", retryable: true },
       cause: error,
@@ -272,6 +275,7 @@ describe('lookupReverse', () => {
         ],
       }),
     );
+
     await expect(lookupReverse('8.8.4.4')).rejects.toThrow();
   });
 
@@ -279,29 +283,30 @@ describe('lookupReverse', () => {
     await expect(lookupReverse('not-an-ip')).rejects.toThrow(
       'Invalid IP address',
     );
+
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
 describe('normalizeIpEnding', () => {
-  it('should normalize the last octet of an IPv4 address to .0', () => {
+  it('zeroes the last octet of an IPv4 address', () => {
     expect(normalizeIpEnding('192.168.1.254')).toBe('192.168.1.0');
     expect(normalizeIpEnding('10.0.0.1')).toBe('10.0.0.0');
   });
 
-  it('should normalize the last group of an IPv6 address to 0', () => {
+  it('zeroes the last group of an IPv6 address', () => {
     expect(normalizeIpEnding('fe80::250:56ff:fe97:2b82')).toBe(
       'fe80::250:56ff:fe97:0',
     );
     expect(normalizeIpEnding('2001:db8::1428:57ab')).toBe('2001:db8::1428:0');
   });
 
-  it('should not alter the IP address if there is no trailing segment to normalize', () => {
+  it('leaves an address whose last segment is already zero unchanged', () => {
     expect(normalizeIpEnding('192.168.1.0')).toBe('192.168.1.0');
     expect(normalizeIpEnding('2001:db8::1428:0')).toBe('2001:db8::1428:0');
   });
 
-  it('should canonicalize compressed zero-tail IPv6 to the same key as the expanded form', () => {
+  it('gives a trailing "::" the same key as its expanded "::0" form', () => {
     expect(normalizeIpEnding('2001:db8::')).toBe(
       normalizeIpEnding('2001:db8::0'),
     );
@@ -309,12 +314,12 @@ describe('normalizeIpEnding', () => {
     expect(normalizeIpEnding('::')).toBe(normalizeIpEnding('::0'));
   });
 
-  it('should still normalize based on pattern even for non-standard inputs', () => {
+  it('zeroes the last segment by pattern alone, without validating the address', () => {
     expect(normalizeIpEnding('999.999.999.999')).toBe('999.999.999.0');
     expect(normalizeIpEnding('abcd:ef01::3456:7890')).toBe('abcd:ef01::3456:0');
   });
 
-  it('should produce a valid IP address for valid inputs', () => {
+  it('keeps a valid IP address valid', () => {
     const inputs = [
       '192.168.1.254',
       '10.0.0.1',
@@ -328,6 +333,7 @@ describe('normalizeIpEnding', () => {
 
     for (const ip of inputs) {
       expect(isIP(ip), `precondition: ${ip} is a valid IP`).toBe(true);
+
       const normalized = normalizeIpEnding(ip);
       expect(isIP(normalized), `${ip} -> ${normalized}`).toBe(true);
     }

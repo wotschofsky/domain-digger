@@ -14,6 +14,7 @@ export const normalizeDomain = (input: string): string => {
   const normalizedDomain = tDomain.endsWith('.')
     ? tDomain.slice(0, -1)
     : tDomain;
+
   return toASCII(normalizedDomain);
 };
 
@@ -25,13 +26,15 @@ export type SearchResult =
 
 export const parseSearchInput = (input: string): SearchResult => {
   const trimmedInput = input.trim();
+
   if (trimmedInput.length === 0) {
     return {
       type: 'empty',
     } as const;
   }
 
-  // Whole input only: the shared IP regexes find IPs inside text, such as a URL's query.
+  // Whole input only: the shared IP regexes find IPs inside text, such as a
+  // URL's query.
   if (isIP(trimmedInput)) {
     return {
       type: 'ip',
@@ -40,6 +43,7 @@ export const parseSearchInput = (input: string): SearchResult => {
   }
 
   const normalizedDomain = normalizeDomain(trimmedInput);
+
   if (isValidDomain(normalizedDomain)) {
     return {
       type: 'domain',
@@ -49,11 +53,13 @@ export const parseSearchInput = (input: string): SearchResult => {
 
   if (trimmedInput.includes('@')) {
     const result = parseSearchInput(trimmedInput.split('@').pop()!);
+
     if (result.type === 'empty') {
       return {
         type: 'invalid',
       } as const;
     }
+
     return result;
   }
 

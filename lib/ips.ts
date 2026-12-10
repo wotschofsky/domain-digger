@@ -32,6 +32,7 @@ export const getIpDetails = async (ip: string) => {
     });
 
   const url = new URL(`http://ip-api.com/json/${encodeURIComponent(ip)}`);
+
   let response: Response;
   try {
     response = await fetch(url.toString());
@@ -64,9 +65,8 @@ export const getIpDetails = async (ip: string) => {
 
   const data: IpApiResponse = await response.json();
 
-  // ip-api reports lookup failures with HTTP 200 and status: "fail", so the
-  // HTTP check above cannot catch them. Without this the caller receives an
-  // object whose fields are all undefined, which renders as a valid but
+  // ip-api reports a failed lookup as HTTP 200 with status "fail", which the
+  // ok check misses. Unchecked, the all-undefined fields render as a valid but
   // empty result instead of an error.
   if (data.status === 'fail')
     throw new UserFacingError({
@@ -81,20 +81,22 @@ export const getIpDetails = async (ip: string) => {
   return data;
 };
 
-export const ipv4ToDnsName = (ipv4: string) =>
+export const getIpv4DnsName = (ipv4: string) =>
   ipv4.split('.').reverse().join('.') + '.in-addr.arpa';
 
-export const ipv6ToDnsName = (ipv6: string) => {
+export const getIpv6DnsName = (ipv6: string) => {
   let normalizedIpv6 = ipv6.toLowerCase();
   const lastColonIndex = normalizedIpv6.lastIndexOf(':');
   const lastSegment = normalizedIpv6.slice(lastColonIndex + 1);
 
   if (lastSegment.includes('.')) {
     const octets = lastSegment.split('.').map(Number);
+
     const embeddedIpv4Segments = [
       ((octets[0] << 8) | octets[1]).toString(16),
       ((octets[2] << 8) | octets[3]).toString(16),
     ];
+
     normalizedIpv6 =
       normalizedIpv6.slice(0, lastColonIndex + 1) +
       embeddedIpv4Segments.join(':');
@@ -110,6 +112,7 @@ export const ipv6ToDnsName = (ipv6: string) => {
   } else {
     segments = normalizedIpv6.split(':');
   }
+
   const fullAddress = segments
     .map((segment) => segment.padStart(4, '0'))
     .join('');
@@ -117,8 +120,8 @@ export const ipv6ToDnsName = (ipv6: string) => {
   return fullAddress.split('').reverse().join('.') + '.ip6.arpa';
 };
 
-export const ipToDnsName = (ip: string) =>
-  ip.includes(':') ? ipv6ToDnsName(ip) : ipv4ToDnsName(ip);
+export const getIpDnsName = (ip: string) =>
+  ip.includes(':') ? getIpv6DnsName(ip) : getIpv4DnsName(ip);
 
 export const lookupReverse = async (ip: string): Promise<string[]> => {
   if (!isIP(ip)) {
@@ -130,9 +133,10 @@ export const lookupReverse = async (ip: string): Promise<string[]> => {
 
   try {
     const { records } = await new CloudflareDoHResolver().resolveRecordType(
-      ipToDnsName(ip),
+      getIpDnsName(ip),
       'PTR',
     );
+
     return records.map((record) => record.data.replace(/\.$/, ''));
   } catch (error) {
     if (error instanceof UserFacingError) {
@@ -141,6 +145,7 @@ export const lookupReverse = async (ip: string): Promise<string[]> => {
       if (error.payload === INCOMPLETE_LOOKUP_ERROR) return [];
       throw error;
     }
+
     throw new UserFacingError(
       {
         title: "Couldn't reach Cloudflare DNS",
@@ -153,9 +158,8 @@ export const lookupReverse = async (ip: string): Promise<string[]> => {
   }
 };
 
-// Standardize last segment of IP address to reduce the number of requests and avoid rate limiting
-// 1st Regex is for IPv4
-// 2nd & 3rd Regexes are for IPv6 (3rd canonicalizes a trailing "::" to "::0")
+// Zeroes the last segment to cut the number of requests and avoid rate limits.
+// Regex 1 is for IPv4, 2 and 3 for IPv6 (3 turns a trailing "::" into "::0").
 export const normalizeIpEnding = (ip: string) =>
   ip
     .replace(/\.[0-9]+$/, '.0')

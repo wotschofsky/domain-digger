@@ -34,6 +34,7 @@ describe('public IP detection', () => {
     'rejects a wrong-family or invalid IPv4 response',
     async (body) => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
+
       await expect(fetchUserIp(4)).rejects.toThrow('Invalid IP response');
     },
   );
@@ -41,6 +42,7 @@ describe('public IP detection', () => {
   it('uses ident.me only when explicitly requested', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response('2001:db8::1'));
     vi.stubGlobal('fetch', fetch);
+
     await expect(fetchUserIp(6, 'ident.me')).resolves.toBe('2001:db8::1');
     expect(fetch.mock.calls[0][0]).toBe('https://6.ident.me/');
   });
@@ -50,6 +52,7 @@ describe('public IP detection', () => {
       'fetch',
       vi.fn().mockResolvedValue(new Response('', { status: 503 })),
     );
+
     await expect(fetchUserIp(6)).rejects.toThrow('IP detection failed');
   });
 
@@ -64,9 +67,11 @@ describe('public IP detection', () => {
           }),
       ),
     );
+
     const result = expect(fetchUserIp(6)).rejects.toMatchObject({
       name: 'TimeoutError',
     });
+
     await vi.advanceTimersByTimeAsync(3000);
     await result;
   });

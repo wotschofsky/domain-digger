@@ -15,7 +15,8 @@ export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
 export const deduplicate = <T>(array: T[]): T[] => Array.from(new Set(array));
 
-// evlog JSON-stringifies events in production, which drops an Error's own fields, cause included.
+// evlog JSON-stringifies events in production, which drops an Error's own
+// fields, cause included.
 export const serializeError = (error: unknown) => {
   const err = error instanceof Error ? error : new Error(String(error));
 
@@ -37,17 +38,20 @@ export const retry = <T>(
 ): Promise<T> =>
   fn().catch((err: Error) => {
     onError?.(err);
+
     if (maxRetries <= 0) {
       throw err;
     }
+
     log.warn({
       message: 'retrying_after_error',
       error: err.message?.toString(),
     });
+
     return retry(fn, maxRetries - 1, onError);
   });
 
-// ABased on https://en.wikipedia.org/wiki/Domain_name#Domain_name_syntax
+// Based on https://en.wikipedia.org/wiki/Domain_name#Domain_name_syntax
 export const isValidDomain = (domain: string) => {
   if (typeof domain !== 'string') {
     if (process?.env.VITEST !== 'true') {
@@ -57,25 +61,21 @@ export const isValidDomain = (domain: string) => {
         received: domain,
       });
     }
+
     return false;
   }
 
-  // Check total length (maximum 253 characters)
   if (domain.length > 253 || domain.length === 0) return false;
 
-  // Remove wildcard prefix and trailing dot (if fully qualified domain name)
+  // A trailing dot marks a fully qualified domain name.
   const cleanedDomain = domain.replace(/^\*\./, '').replace(/\.$/, '');
 
-  // Split domain into labels
   const labels = cleanedDomain.split('.');
-
   for (const label of labels) {
-    // Check label length (between 1 and 63 characters)
     if (label.length < 1 || label.length > 63) {
       return false;
     }
 
-    // Check if label matches the regular expression
     if (!DOMAIN_LABEL_REGEX.test(label)) {
       return false;
     }
@@ -89,18 +89,14 @@ export const isValidDomain = (domain: string) => {
   }
 };
 
-/**
- * Extracts the base domain from a given domain
- *
- * Example: www.example.com -> example.com
- */
+/** www.example.com -> example.com */
 export const getBaseDomain = (domain: string) => {
-  // Remove wildcard prefix to avoid base domain not being extracted correctly
-  // Remove trailing dot
+  // tldts does not extract the base domain of a name with a wildcard prefix.
   const cleanedDomain = domain
     .replace(/^\*\./, '')
     .replace(/\.$/, '')
     .toLowerCase();
+
   return getDomain(cleanedDomain) || cleanedDomain;
 };
 
@@ -109,6 +105,7 @@ export const isWildcardDomain = (domain: string) =>
 
 export const isAppleDevice = () => {
   if (typeof window === 'undefined') return false;
+
   const userAgent = window.navigator.userAgent;
   return /Mac|iPad|iPhone|iPod/.test(userAgent);
 };

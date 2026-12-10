@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { normalizeDomain, parseSearchInput } from './search-parser';
 
 describe('normalizeDomain', () => {
-  it('normalizes domains with URLs', () => {
+  it('reduces a URL to its hostname', () => {
     expect(normalizeDomain('http://example.com')).toBe('example.com');
     expect(normalizeDomain('https://example.com')).toBe('example.com');
     expect(normalizeDomain('https://www.example.com/path')).toBe(
@@ -11,12 +11,12 @@ describe('normalizeDomain', () => {
     );
   });
 
-  it('normalizes domains with trailing dots', () => {
+  it('drops a trailing dot', () => {
     expect(normalizeDomain('example.com.')).toBe('example.com');
     expect(normalizeDomain('www.example.com.')).toBe('www.example.com');
   });
 
-  it('normalizes domains to lowercase', () => {
+  it('lowercases the domain', () => {
     expect(normalizeDomain('EXAMPLE.COM')).toBe('example.com');
     expect(normalizeDomain('WWW.EXAMPLE.COM')).toBe('www.example.com');
     expect(normalizeDomain('Sub.Domain.Example.COM')).toBe(
@@ -24,7 +24,7 @@ describe('normalizeDomain', () => {
     );
   });
 
-  it('handles punycode domains', () => {
+  it('converts Unicode labels to punycode and keeps punycode as is', () => {
     expect(normalizeDomain('xn--fiqs8s')).toBe('xn--fiqs8s'); // Chinese "中国"
     expect(normalizeDomain('münchen.de')).toBe('xn--mnchen-3ya.de');
   });
@@ -34,12 +34,12 @@ describe('normalizeDomain', () => {
     expect(normalizeDomain('\t\nexample.com\n\t')).toBe('example.com');
   });
 
-  it('handles invalid URLs gracefully', () => {
+  it('returns input that does not parse as a URL unchanged', () => {
     expect(normalizeDomain('invalid-url')).toBe('invalid-url');
     expect(normalizeDomain('example.com')).toBe('example.com');
   });
 
-  it('handles edge cases', () => {
+  it('drops only one trailing dot, even when nothing else remains', () => {
     expect(normalizeDomain('')).toBe('');
     expect(normalizeDomain('.')).toBe('');
     expect(normalizeDomain('..')).toBe('.');
@@ -48,7 +48,7 @@ describe('normalizeDomain', () => {
 
 describe('parseSearchInput', () => {
   describe('empty input', () => {
-    it('returns empty type for empty strings', () => {
+    it('reads blank input as empty', () => {
       expect(parseSearchInput('')).toEqual({ type: 'empty' });
       expect(parseSearchInput('  ')).toEqual({ type: 'empty' });
       expect(parseSearchInput('\t\n')).toEqual({ type: 'empty' });
@@ -56,7 +56,7 @@ describe('parseSearchInput', () => {
   });
 
   describe('IP addresses', () => {
-    it('detects IPv4 addresses', () => {
+    it('reads an IPv4 address as an IP', () => {
       expect(parseSearchInput('8.8.8.8')).toEqual({
         type: 'ip',
         value: '8.8.8.8',
@@ -75,7 +75,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('detects IPv6 addresses', () => {
+    it('reads an IPv6 address, zone index included, as an IP', () => {
       expect(parseSearchInput('2001:4860:4860::8888')).toEqual({
         type: 'ip',
         value: '2001:4860:4860::8888',
@@ -94,7 +94,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('handles IP addresses with whitespace', () => {
+    it('trims whitespace around an IP', () => {
       expect(parseSearchInput('  8.8.8.8  ')).toEqual({
         type: 'ip',
         value: '8.8.8.8',
@@ -103,7 +103,7 @@ describe('parseSearchInput', () => {
   });
 
   describe('domain names', () => {
-    it('detects valid domains', () => {
+    it('reads a valid domain as a domain', () => {
       expect(parseSearchInput('example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -118,7 +118,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('normalizes domains during parsing', () => {
+    it('returns the normalized domain', () => {
       expect(parseSearchInput('EXAMPLE.COM')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -133,7 +133,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('handles URLs as input', () => {
+    it('reads a URL as its hostname', () => {
       expect(parseSearchInput('https://example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -157,14 +157,14 @@ describe('parseSearchInput', () => {
       expect(parseSearchInput('example.com/8.8.8.8').type).not.toBe('ip');
     });
 
-    it('handles wildcard domains', () => {
+    it('keeps a wildcard prefix', () => {
       expect(parseSearchInput('*.example.com')).toEqual({
         type: 'domain',
         value: '*.example.com',
       });
     });
 
-    it('handles punycode domains', () => {
+    it('returns a Unicode domain in punycode', () => {
       expect(parseSearchInput('xn--fiqs8s')).toEqual({
         type: 'domain',
         value: 'xn--fiqs8s',
@@ -177,7 +177,7 @@ describe('parseSearchInput', () => {
   });
 
   describe('email addresses', () => {
-    it('extracts domain from email addresses', () => {
+    it('reads an email address as its domain', () => {
       expect(parseSearchInput('user@example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
@@ -192,7 +192,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('handles complex email formats', () => {
+    it('reads the domain of a tagged or Unicode email address', () => {
       expect(parseSearchInput('user.name+tag@sub.domain.example.com')).toEqual({
         type: 'domain',
         value: 'sub.domain.example.com',
@@ -203,7 +203,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('handles malformed emails gracefully', () => {
+    it('reads an email without a domain as invalid and a bare @domain as the domain', () => {
       expect(parseSearchInput('user@')).toEqual({
         type: 'invalid',
       });
@@ -215,7 +215,7 @@ describe('parseSearchInput', () => {
   });
 
   describe('invalid input', () => {
-    it('returns invalid for malformed domains', () => {
+    it('rejects names without a known TLD or with a leading hyphen or dot', () => {
       expect(parseSearchInput('invalid')).toEqual({
         type: 'invalid',
       });
@@ -230,7 +230,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('returns invalid for malformed IPs', () => {
+    it('rejects out-of-range or truncated IPv4 addresses', () => {
       expect(parseSearchInput('256.256.256.256')).toEqual({
         type: 'invalid',
       });
@@ -239,7 +239,7 @@ describe('parseSearchInput', () => {
       });
     });
 
-    it('returns invalid for special characters', () => {
+    it('rejects an empty label or an underscore inside a label', () => {
       expect(parseSearchInput('example..com')).toEqual({
         type: 'invalid',
       });
@@ -250,23 +250,23 @@ describe('parseSearchInput', () => {
   });
 
   describe('edge cases', () => {
-    it('handles mixed input types', () => {
-      // Test that @ parsing works with various combinations
+    it('takes the domain after the last @', () => {
       expect(parseSearchInput('multiple@signs@example.com')).toEqual({
         type: 'domain',
         value: 'example.com',
       });
     });
 
-    it('handles very long domains', () => {
-      const longDomain = 'very.long.subdomain.with.many.parts.example.com';
-      expect(parseSearchInput(longDomain)).toEqual({
+    it('accepts a domain with many labels', () => {
+      expect(
+        parseSearchInput('very.long.subdomain.with.many.parts.example.com'),
+      ).toEqual({
         type: 'domain',
-        value: longDomain,
+        value: 'very.long.subdomain.with.many.parts.example.com',
       });
     });
 
-    it('handles international domains', () => {
+    it('converts Cyrillic and Chinese domains to punycode', () => {
       expect(parseSearchInput('тест.рф')).toEqual({
         type: 'domain',
         value: 'xn--e1aybc.xn--p1ai',

@@ -57,10 +57,11 @@ export const recordLookupAfter = async (
   lookupType: LookupType,
   hasResults: boolean,
 ) => {
-  // Resolve headers up-front; the request scope may be torn down inside after().
+  // Read headers first: the request scope may be torn down inside after().
   const headersList = await headers();
   const ip = getVisitorIp(headersList);
   const { isBot, userAgent } = isUserBot(headersList);
+
   after(async () => {
     await recordLookup({
       domain,
@@ -81,6 +82,7 @@ export const getSearchSuggestions = async (query: string) => {
   }
 
   const segments = query.split('.').filter((s) => s.length > 0);
+
   if (segments.length < 2) {
     return [];
   }
@@ -98,6 +100,7 @@ export const getSearchSuggestionsForPrefix = async (prefix: string) => {
   }
 
   const tableName = `\`${bigquery.projectId}.${env.BIGQUERY_DATASET}.popular_domains\``;
+
   const results = await bigquery.query<{ domain: string }>({
     query: `
       SELECT domain
@@ -120,6 +123,7 @@ export const getTopDomains = async (count: number) => {
   }
 
   const tableName = `\`${bigquery.projectId}.${env.BIGQUERY_DATASET}.popular_domains\``;
+
   const results = await bigquery.query<{ domain: string }>({
     query: `
       SELECT domain
