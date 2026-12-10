@@ -1,7 +1,6 @@
 import { log } from 'evlog';
 import { type firstResult, whoisDomain } from 'whoiser';
 
-import { UserFacingError } from './user-facing-error';
 import { getBaseDomain, serializeError } from './utils';
 
 type WhoisResponse = {
@@ -33,23 +32,12 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
   });
 };
 
+// Rejects when no WHOIS server answered. Servers that sent no text are left
+// out.
 export const lookupWhois = async (
   domain: string,
 ): Promise<[server: string, raw: string][]> => {
-  let responses: WhoisResponse[];
-  try {
-    responses = await queryWhois(domain);
-  } catch (error) {
-    throw new UserFacingError(
-      {
-        title: 'WHOIS lookup failed',
-        description:
-          "We couldn't reach the WHOIS server for this domain. It may be temporarily unavailable or rate limiting our requests. Please try again shortly.",
-        retryable: true,
-      },
-      { cause: error },
-    );
-  }
+  const responses = await queryWhois(domain);
 
   return responses
     .filter(({ raw }) => raw)
@@ -76,7 +64,7 @@ const UNREGISTERED_INDICATORS = [
   'unassignable', // postiglione.sa.it
 ];
 
-export type WhoisOutcome =
+type WhoisOutcome =
   | {
       status: 'registered';
       registrar: string | null;
@@ -91,7 +79,7 @@ export type WhoisOutcome =
 
 // whoiser reports a TLD without a WHOIS server only through its message. Its
 // 'TLD "x" not found' also covers an empty reply from IANA, so it is not one.
-const hasNoWhoisServer = (error: unknown) =>
+export const hasNoWhoisServer = (error: unknown) =>
   error instanceof Error && /^TLD for ".+" not supported$/.test(error.message);
 
 export const getWhoisOutcome = async (

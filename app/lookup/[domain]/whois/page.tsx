@@ -4,9 +4,11 @@ import { notFound } from 'next/navigation';
 import { type FC, Fragment } from 'react';
 
 import { getPageMetadata } from '@/lib/page-metadata';
+import { lookupRegistrationData } from '@/lib/registration';
 import { recordLookupAfter } from '@/lib/search';
 import { getBaseDomain } from '@/lib/utils';
-import { lookupWhois } from '@/lib/whois';
+
+import { RdapRecordView } from './_components/rdap-record';
 
 type WhoisResultsPageProps = {
   params: Promise<{
@@ -14,6 +16,7 @@ type WhoisResultsPageProps = {
   }>;
   searchParams: Promise<{
     force?: string;
+    source?: string;
   }>;
 };
 
@@ -22,12 +25,19 @@ export const generateMetadata = async ({
   searchParams,
 }: WhoisResultsPageProps): Promise<Metadata> => {
   const { domain } = await params;
-  const { force } = await searchParams;
+  const { force, source } = await searchParams;
 
-  const search = force !== undefined ? '?force' : '';
+  const normalizedParams = [
+    force !== undefined && 'force',
+    source === 'whois' && 'source=whois',
+  ].filter(Boolean);
+
+  const suffix = normalizedParams.length
+    ? `?${normalizedParams.join('&')}`
+    : '';
 
   return getPageMetadata({
-    url: `/lookup/${domain}/whois${search}`,
+    url: `/lookup/${domain}/whois${suffix}`,
     title: `WHOIS Lookup for ${domain}`,
   });
 };
@@ -37,16 +47,21 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
   searchParams,
 }) => {
   const { domain } = await params;
-  const { force } = await searchParams;
+  const { force, source } = await searchParams;
 
   const forceOriginal = force !== undefined;
+  const forceWhois = source === 'whois';
   const baseDomain = getBaseDomain(domain);
   const lookupTarget = forceOriginal ? domain : baseDomain;
-  const results = await lookupWhois(lookupTarget);
 
-  await recordLookupAfter(domain, 'whois', results.length > 0);
+  const result = await lookupRegistrationData(
+    lookupTarget,
+    forceWhois ? 'whois' : undefined,
+  );
 
-  if (results.length === 0) {
+  await recordLookupAfter(domain, 'whois', result !== null);
+
+  if (!result) {
     notFound();
   }
 
@@ -62,7 +77,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
               Lookup{' '}
               <Link
                 className="underline decoration-dotted underline-offset-4"
-                href={`/lookup/${domain}/whois`}
+                href={`/lookup/${domain}/whois${forceWhois ? '?source=whois' : ''}`}
               >
                 {baseDomain} instead
               </Link>
@@ -77,7 +92,7 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
               Force lookup for{' '}
               <Link
                 className="underline decoration-dotted underline-offset-4"
-                href={`/lookup/${domain}/whois?force`}
+                href={`/lookup/${domain}/whois?force${forceWhois ? '&source=whois' : ''}`}
               >
                 {domain} instead
               </Link>
@@ -85,16 +100,26 @@ const WhoisResultsPage: FC<WhoisResultsPageProps> = async ({
           </>
         ))}
 
-      {results.map(([key, value]) => (
-        <Fragment key={key}>
-          <h2 className="mt-8 mb-4 text-3xl font-bold tracking-tight">{key}</h2>
-          <code className="break-words">
-            {value.split('\n').map((line, index) => (
-              <p key={index}>{line}</p>
-            ))}
-          </code>
-        </Fragment>
-      ))}
+      {result.source === 'rdap' ? (
+        <RdapRecordView
+          server={result.server}
+          record={result.record}
+          now={new Date()}
+        />
+      ) : (
+        result.responses.map(([key, value]) => (
+          <Fragment key={key}>
+            <h2 className="mt-14 mb-4 text-xl font-semibold tracking-tight break-all sm:text-2xl">
+              {key}
+            </h2>
+            <code className="break-words">
+              {value.split('\n').map((line, index) => (
+                <p key={index}>{line}</p>
+              ))}
+            </code>
+          </Fragment>
+        ))
+      )}
     </>
   );
 };

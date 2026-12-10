@@ -1,7 +1,6 @@
 import type * as Whoiser from 'whoiser';
 import { describe, expect, it, vi } from 'vitest';
 
-import { UserFacingError } from './user-facing-error';
 import { getWhoisOutcome, lookupWhois } from './whois';
 
 const { whoisDomain } = vi.hoisted(() => ({ whoisDomain: vi.fn() }));
@@ -11,14 +10,21 @@ vi.mock('whoiser', async (importOriginal) => ({
 }));
 
 describe('lookupWhois', () => {
-  it('fails retryably when every WHOIS server errored', async () => {
-    // whoiser resolves socket errors and timeouts instead of rejecting.
+  it('rejects when every WHOIS server errored, which whoiser resolves', async () => {
     whoisDomain.mockResolvedValue({ 'whois.example': { error: 'Timeout' } });
-    const lookup = lookupWhois('example.com');
-    await expect(lookup).rejects.toBeInstanceOf(UserFacingError);
-    await expect(lookup).rejects.toMatchObject({
-      payload: { title: 'WHOIS lookup failed', retryable: true },
+    await expect(lookupWhois('example.com')).rejects.toThrow(
+      'No WHOIS server answered for example.com: whois.example: Timeout',
+    );
+  });
+
+  it('leaves out a server that sent no text', async () => {
+    whoisDomain.mockResolvedValue({
+      'whois.iana.org': { __raw: '' },
+      'whois.verisign-grs.com': { __raw: 'Domain Name: EXAMPLE.COM' },
     });
+    expect(await lookupWhois('example.com')).toEqual([
+      ['whois.verisign-grs.com', 'Domain Name: EXAMPLE.COM'],
+    ]);
   });
 });
 
