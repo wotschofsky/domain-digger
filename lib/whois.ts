@@ -18,6 +18,7 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
   );
 
   const answered = results.filter(([, data]) => !('error' in data));
+
   if (!answered.length) {
     throw new Error(
       `No WHOIS server answered for ${domain}: ${results.map(([server, data]) => `${server}: ${data.error}`).join('; ')}`,
@@ -39,6 +40,7 @@ export const lookupWhois = async (
   domain: string,
 ): Promise<[server: string, raw: string][]> => {
   let responses: WhoisResponse[];
+
   try {
     responses = await queryWhois(domain);
   } catch (error) {
@@ -102,6 +104,7 @@ export const getWhoisOutcome = async (
   const baseDomain = getBaseDomain(domain);
 
   let response: WhoisResponse;
+
   try {
     [response] = await queryWhois(baseDomain);
   } catch (error) {

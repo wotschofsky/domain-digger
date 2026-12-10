@@ -12,11 +12,12 @@ vi.mock('whoiser', async (importOriginal) => ({
 }));
 
 describe('lookupWhois', () => {
-  it('fails retryably when every server errored, which whoiser resolves instead of rejecting', async () => {
+  it('fails retryably when whoiser resolves its only server with a timeout error', async () => {
     whoisDomain.mockResolvedValue({ 'whois.example': { error: 'Timeout' } });
     const lookup = lookupWhois('example.com');
 
     await expect(lookup).rejects.toBeInstanceOf(UserFacingError);
+
     await expect(lookup).rejects.toMatchObject({
       payload: { title: 'WHOIS lookup failed', retryable: true },
     });

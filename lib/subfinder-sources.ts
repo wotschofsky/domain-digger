@@ -1,5 +1,5 @@
-// A display label and user-facing URL for each subfinder source ID
-// (`subfinder -ls`). A source added upstream before this map shows its raw ID
+// A display label and canonical user-facing URL for each subfinder source ID
+// (`subfinder -ls`). A source this map does not list yet shows its raw ID
 // without a URL.
 type Source = { label: string; url?: string };
 

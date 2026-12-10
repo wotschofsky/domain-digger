@@ -38,6 +38,7 @@ describe('lookupRegistration', () => {
       createdAt: '1997-09-15',
       dnssec: 'unsigned',
     });
+
     expect(lookupRdap).toHaveBeenCalledExactlyOnceWith('google.com');
     expect(getWhoisOutcome).not.toHaveBeenCalled();
   });
@@ -97,6 +98,7 @@ describe('lookupRegistration', () => {
     expect(await lookupRegistration('example.com')).toEqual({
       status: 'unregistered',
     });
+
     expect(getWhoisOutcome).not.toHaveBeenCalled();
   });
 
@@ -109,6 +111,7 @@ describe('lookupRegistration', () => {
       expect(await lookupRegistration('www.example.com')).toEqual({
         status: 'unregistered',
       });
+
       expect(getWhoisOutcome).toHaveBeenCalledExactlyOnceWith(
         'www.example.com',
       );

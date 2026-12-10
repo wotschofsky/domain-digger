@@ -17,8 +17,8 @@ const DETAILS_CONCURRENCY = 10;
 const SUBFINDER_BIN = path.join(process.cwd(), 'bin', 'subfinder');
 
 // Some sources, notably Subdomain Center, write `*.foo.bar` as
-// `wildcard.foo.bar` because `*` is not a valid DNS label character. The UI
-// shows the asterisk.
+// `wildcard.foo.bar` because `*` is not valid in a hostname; converting
+// back lets the UI show the asterisk.
 const denormalizeWildcard = (host: string) =>
   host.startsWith('wildcard.') ? `*.${host.slice('wildcard.'.length)}` : host;
 
@@ -57,8 +57,8 @@ const runSubfinder = async (domain: string) => {
         String(SUBFINDER_TIMEOUT_SECONDS),
       ],
       {
-        // Only /tmp is writable on Vercel, and subfinder writes its config dir
-        // on first run.
+        // Only /tmp is writable in a Vercel serverless function, and subfinder
+        // writes its config dir under HOME on first run.
         env: { HOME: '/tmp' },
         timeout: DISCOVERY_DEADLINE_MS,
         killSignal: 'SIGKILL',
@@ -109,6 +109,7 @@ const parseDiscoveries = (stdout: string) =>
 // scripts/install-subfinder.sh.
 const recoverDiscoveries = (stdout: string, stderr: string): Discovery[] => {
   const discovered = new Map<string, Set<string>>();
+
   const add = ({ host, sources }: Discovery) => {
     const known = discovered.get(host) ?? new Set<string>();
     sources.forEach((source) => known.add(source));

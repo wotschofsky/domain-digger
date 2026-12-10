@@ -25,13 +25,14 @@ export type ForSaleSummary = {
 };
 
 const toSafeLink = (value: string): string | null => {
-  // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point
+  // oxlint-disable-next-line no-control-regex -- rejecting them is the point
   if (/[\s\u0000-\u001f\u007f-\u009f\p{Bidi_Control}]/u.test(value))
     return null;
 
   try {
     const url = new URL(value);
     if (!LINK_SCHEMES.includes(url.protocol)) return null;
+
     if (url.username || url.password || (!url.pathname && !url.hostname))
       return null;
 
@@ -84,9 +85,8 @@ const compareLinks = (a: string, b: string) => {
   return compare(getPreference(a), getPreference(b)) || compare(a, b);
 };
 
-// Parse decoded TXT RDATA, not DNS presentation strings. A valid version
-// alone is a sale signal, even when the optional content is unknown or invalid
-// (§2.1).
+// Parse decoded TXT RDATA, not DNS presentation strings. A valid version is a
+// sale signal on its own, even with unknown or invalid optional content (§2.1).
 export const parseForSaleRecords = (
   records: string[],
 ): ForSaleListing | null => {
@@ -134,6 +134,7 @@ const decodeTxt = (data: string): string | null => {
   if (strings.map(([string]) => string).join('') !== data) return null;
 
   const bytes: number[] = [];
+
   for (const [, content] of strings) {
     for (let i = 0; i < content.length;) {
       if (content[i] === '\\') {
@@ -208,14 +209,16 @@ export const lookupForSale = async (
   if (!isValidDomain(domain)) throw new Error('Invalid domain');
 
   const baseDomain = getBaseDomain(domain);
+
   if (baseDomain === 'arpa' || baseDomain.endsWith('.arpa'))
     return { domain: baseDomain, listing: null };
+
+  const name = getForSaleName(domain);
 
   // The leaf may sit at any level of the DNS (§2.6), so a record on the
   // searched name comes first. The registrable domain is the only fallback:
   // www.example.com still shows that example.com is for sale, but no name
   // in between is queried.
-  const name = getForSaleName(domain);
   const names = [...new Set([name, baseDomain])].filter(
     (candidate) => `_for-sale.${candidate}`.length <= 253,
   );

@@ -61,6 +61,7 @@ export const lookupRegistration = async (
   }
 
   const whois = await getWhoisOutcome(domain);
+
   if (whois.status === 'registered' || whois.status === 'unregistered') {
     return whois;
   }

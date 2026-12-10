@@ -88,9 +88,27 @@ describe('RFC 10023 records', () => {
         'tel:+4930123456',
       ],
     });
-    expect(parseForSaleRecords(records.toReversed())).toEqual(
-      parseForSaleRecords(records),
-    );
+
+    expect(parseForSaleRecords(records.toReversed())).toEqual({
+      prices: [
+        'BTC 0.25',
+        'BTC 0.5',
+        'EUR 250.5',
+        'EUR 1000',
+        'JPY 9007199254740992',
+        'JPY 9007199254740993',
+        `JPY ${'9'.repeat(30)}`,
+        `JPY 1${'0'.repeat(30)}`,
+        'USD 900',
+      ],
+      links: [
+        'https://seller.example/a',
+        'https://seller.example/b',
+        'http://seller.example/plain',
+        'mailto:hello@seller.example',
+        'tel:+4930123456',
+      ],
+    });
   });
 
   it('lists a website on a plain host before an internationalized one', () => {
@@ -194,7 +212,7 @@ describe('RFC 10023 records', () => {
 describe('for-sale lookup', () => {
   const fetchMock = vi.fn();
 
-  const answer = (
+  const buildAnswer = (
     data: string,
     TTL = 300,
     type = 16,
@@ -219,7 +237,7 @@ describe('for-sale lookup', () => {
       return new Response(JSON.stringify(body));
     });
 
-  const queriedNames = () =>
+  const getQueriedNames = () =>
     fetchMock.mock.calls.map(([url]) => url.searchParams.get('name'));
 
   beforeEach(() => {
@@ -230,12 +248,13 @@ describe('for-sale lookup', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('queries the searched name with a deadline and no upstream cache', async () => {
-    respond({ Status: 0, Answer: [answer('"v=FORSALE1;fval=EUR2500"')] });
+    respond({ Status: 0, Answer: [buildAnswer('"v=FORSALE1;fval=EUR2500"')] });
 
     expect(await lookupForSale('Example.com.')).toEqual({
       domain: 'example.com',
       listing: { prices: ['EUR 2500'], links: [] },
     });
+
     expect(fetchMock).toHaveBeenCalledOnce();
 
     const [url, options] = fetchMock.mock.calls[0];
@@ -243,13 +262,18 @@ describe('for-sale lookup', () => {
     expect(url.toString()).toBe(
       'https://cloudflare-dns.com/dns-query?name=_for-sale.example.com&type=TXT',
     );
+
     expect(options.headers.Accept).toBe('application/dns-json');
     expect(options.cache).toBe('no-store');
     expect(options.signal).toBeInstanceOf(AbortSignal);
   });
 
-  const eur = { Status: 0, Answer: [answer('"v=FORSALE1;fval=EUR3000"')] };
-  const usd = { Status: 0, Answer: [answer('"v=FORSALE1;fval=USD1000000"')] };
+  const eur = { Status: 0, Answer: [buildAnswer('"v=FORSALE1;fval=EUR3000"')] };
+
+  const usd = {
+    Status: 0,
+    Answer: [buildAnswer('"v=FORSALE1;fval=USD1000000"')],
+  };
 
   it('prefers a listing on the searched name over its registrable domain', async () => {
     respondByName({
@@ -261,7 +285,8 @@ describe('for-sale lookup', () => {
       domain: 'dynamic.example.com',
       listing: { prices: ['EUR 3000'], links: [] },
     });
-    expect(queriedNames().toSorted()).toEqual([
+
+    expect(getQueriedNames().toSorted()).toEqual([
       '_for-sale.dynamic.example.com',
       '_for-sale.example.com',
     ]);
@@ -325,14 +350,14 @@ describe('for-sale lookup', () => {
     respondByName({ '_for-sale.example.com': usd });
 
     expect((await lookupForSale(domain)).domain).toBe('example.com');
-    expect(queriedNames()).toEqual(['_for-sale.example.com']);
+    expect(getQueriedNames()).toEqual(['_for-sale.example.com']);
   });
 
   it('decodes escaped quotes, backslashes and UTF-8 octets', async () => {
     respond({
       Status: 0,
       Answer: [
-        answer(
+        buildAnswer(
           String.raw`"v=FORSALE1;furi=https://seller.example/?q=Gr\195\188\195\159e\"friend\"\\end"`,
         ),
       ],
@@ -343,13 +368,13 @@ describe('for-sale lookup', () => {
     ]);
   });
 
-  it('reads the unquoted TXT content Atom publishes', async () => {
+  it('reads a listing from the unquoted TXT data Atom publishes', async () => {
     respond({
       Status: 0,
       Answer: [
-        answer('v=FORSALE1;ftxt=This domain is for sale on atom.com'),
-        answer('v=FORSALE1;fval=USD71256'),
-        answer(
+        buildAnswer('v=FORSALE1;ftxt=This domain is for sale on atom.com'),
+        buildAnswer('v=FORSALE1;fval=USD71256'),
+        buildAnswer(
           'v=FORSALE1;furi=https://www.atom.com/name/recruitable?utm_source=forsale-dns',
         ),
       ],
@@ -361,17 +386,17 @@ describe('for-sale lookup', () => {
     });
   });
 
-  it('reads the mailto listing forsaledns.net publishes', async () => {
+  it('reads the price and mailto link forsaledns.net publishes', async () => {
     respond({
       Status: 0,
       Answer: [
-        answer(
+        buildAnswer(
           '"v=FORSALE1;furi=mailto:sales@sun.com.py"',
           300,
           16,
           '_for-sale.forsaledns.net.',
         ),
-        answer(
+        buildAnswer(
           '"v=FORSALE1;fval=USD195000"',
           300,
           16,
@@ -387,6 +412,7 @@ describe('for-sale lookup', () => {
         links: ['mailto:sales@sun.com.py'],
       },
     });
+
     expect(fetchMock.mock.calls[0][0].searchParams.get('name')).toBe(
       '_for-sale.forsaledns.net',
     );
@@ -399,7 +425,7 @@ describe('for-sale lookup', () => {
     '"v=FORSALE1;" x "fval=USD10"',
     '"v=FORSALE1;""fval=USD10"',
   ])('ignores malformed presentation data: %s', async (data) => {
-    respond({ Status: 0, Answer: [answer(data)] });
+    respond({ Status: 0, Answer: [buildAnswer(data)] });
 
     expect((await lookupForSale('example.com')).listing).toBeNull();
   });
@@ -418,7 +444,7 @@ describe('for-sale lookup', () => {
   ])(
     'joins multiple character-strings before reading the record: %s',
     async (data, expected) => {
-      respond({ Status: 0, Answer: [answer(data)] });
+      respond({ Status: 0, Answer: [buildAnswer(data)] });
 
       expect((await lookupForSale('example.com')).listing).toEqual({
         prices: [],
@@ -431,7 +457,10 @@ describe('for-sale lookup', () => {
   it.each(['fcod', 'ftxt', 'furi', 'fval'])(
     'preserves the sale marker when %s contains invalid UTF-8',
     async (tag) => {
-      respond({ Status: 0, Answer: [answer(`"v=FORSALE1;${tag}=\\255"`)] });
+      respond({
+        Status: 0,
+        Answer: [buildAnswer(`"v=FORSALE1;${tag}=\\255"`)],
+      });
 
       expect((await lookupForSale('example.com')).listing).toEqual({
         prices: [],
@@ -441,7 +470,10 @@ describe('for-sale lookup', () => {
   );
 
   it('does not accept invalid UTF-8 in the version marker', async () => {
-    respond({ Status: 0, Answer: [answer('"v=FORSALE\\255;fcod=opaque"')] });
+    respond({
+      Status: 0,
+      Answer: [buildAnswer('"v=FORSALE\\255;fcod=opaque"')],
+    });
 
     expect((await lookupForSale('example.com')).listing).toBeNull();
   });
@@ -449,7 +481,7 @@ describe('for-sale lookup', () => {
   it('does not accept a UTF-8 byte order mark before the version marker', async () => {
     respond({
       Status: 0,
-      Answer: [answer(String.raw`"\239\187\191v=FORSALE1;fval=USD1"`)],
+      Answer: [buildAnswer(String.raw`"\239\187\191v=FORSALE1;fval=USD1"`)],
     });
 
     expect((await lookupForSale('example.com')).listing).toBeNull();
@@ -463,7 +495,7 @@ describe('for-sale lookup', () => {
   ])(
     'keeps only the sale signal of overlong records, including invalid optional UTF-8',
     async (data) => {
-      respond({ Status: 0, Answer: [answer(data)] });
+      respond({ Status: 0, Answer: [buildAnswer(data)] });
 
       expect((await lookupForSale('example.com')).listing).toEqual({
         prices: [],
@@ -474,7 +506,11 @@ describe('for-sale lookup', () => {
 
   it('accepts a quoted record at the 255-octet boundary', async () => {
     const amount = '1'.repeat(236);
-    respond({ Status: 0, Answer: [answer(`"v=FORSALE1;fval=USD${amount}"`)] });
+
+    respond({
+      Status: 0,
+      Answer: [buildAnswer(`"v=FORSALE1;fval=USD${amount}"`)],
+    });
 
     expect((await lookupForSale('example.com')).listing?.prices).toEqual([
       `USD ${amount}`,
@@ -495,7 +531,7 @@ describe('for-sale lookup', () => {
     respond({
       Status: 0,
       Answer: Array.from({ length: 256 }, () =>
-        answer(
+        buildAnswer(
           'v=FORSALE1;ftxt=' + 'x'.repeat(4096 - 'v=FORSALE1;ftxt='.length),
         ),
       ),
@@ -509,9 +545,9 @@ describe('for-sale lookup', () => {
 
   it.each(
     [
-      Array.from({ length: 257 }, () => answer('v=FORSALE1;')),
-      [answer('x'.repeat(4097))],
-      [answer('€'.repeat(1366))],
+      Array.from({ length: 257 }, () => buildAnswer('v=FORSALE1;')),
+      [buildAnswer('x'.repeat(4097))],
+      [buildAnswer('€'.repeat(1366))],
     ].map((answers) => ({ answers })),
   )('rejects oversized DNS responses', async ({ answers }) => {
     respond({ Status: 0, Answer: answers });
@@ -524,7 +560,10 @@ describe('for-sale lookup', () => {
   it('ignores non-TXT answers while preserving version-only listings', async () => {
     respond({
       Status: 0,
-      Answer: [answer('alias.example.', 30, 5), answer('"v=FORSALE1;"', 7200)],
+      Answer: [
+        buildAnswer('alias.example.', 30, 5),
+        buildAnswer('"v=FORSALE1;"', 7200),
+      ],
     });
 
     expect((await lookupForSale('example.com')).listing).toEqual({
@@ -536,10 +575,10 @@ describe('for-sale lookup', () => {
   it.each([
     { Status: 0 },
     { Status: 3 },
-    { Status: 3, Answer: [answer('"v=FORSALE1;"')] },
-    { Status: 0, Answer: [answer('"unrelated TXT"')] },
+    { Status: 3, Answer: [buildAnswer('"v=FORSALE1;"')] },
+    { Status: 0, Answer: [buildAnswer('"unrelated TXT"')] },
   ])(
-    'finds no listing in a successful response without a sale signal: %j',
+    'finds no listing in an NXDOMAIN response or a NOERROR response without a sale record: %j',
     async (body) => {
       respond(body);
 
@@ -555,7 +594,7 @@ describe('for-sale lookup', () => {
     { Status: 5 },
     { Status: 0, TC: true },
     {},
-    { Status: 0, Answer: [answer('"v=FORSALE1;"', -1)] },
+    { Status: 0, Answer: [buildAnswer('"v=FORSALE1;"', -1)] },
   ])('rejects DNS errors, truncated or invalid responses: %j', async (body) => {
     respond(body);
 
@@ -578,6 +617,7 @@ describe('for-sale lookup', () => {
     await expect(lookupForSale('example.com&name=evil.com')).rejects.toThrow(
       'Invalid domain',
     );
+
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

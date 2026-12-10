@@ -1,11 +1,10 @@
-/**
- * Format an RFC 10023 price without converting its exact decimal to a float.
- */
+/** Format an RFC 10023 price without turning its exact decimal into a float. */
 export const formatSalePrice = (price: string): string => {
   const match = /^([A-Z]+) (\d+(?:\.\d+)?)$/.exec(price);
   if (!match) return price;
 
   const [, currency, rawAmount] = match;
+
   // Trailing fraction zeros carry no value; "12.8900000" reads as "12.89".
   const amount = rawAmount.includes('.')
     ? rawAmount.replace(/\.?0+$/, '')

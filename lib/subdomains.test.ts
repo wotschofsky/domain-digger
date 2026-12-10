@@ -33,9 +33,11 @@ describe('subdomain lookup budgets', () => {
     }));
 
     expect(result.discoveryIncomplete).toBe(true);
+
     expect(result.results).toEqual([
       { domain: 'a.example.com', sources: ['test'], stillExists: true },
     ]);
+
     expect(execa.mock.calls[0][2]).toMatchObject({
       timeout: 35_000,
       killSignal: 'SIGKILL',
@@ -59,6 +61,7 @@ describe('subdomain lookup budgets', () => {
     }));
 
     expect(result.discoveryIncomplete).toBe(true);
+
     expect(result.results).toEqual([
       {
         domain: 'a.example.com',
@@ -66,9 +69,11 @@ describe('subdomain lookup budgets', () => {
         stillExists: false,
       },
     ]);
+
     expect(execa.mock.calls[0][1]).toEqual(
       expect.arrayContaining(['-v', '-nc', '-duc']),
     );
+
     expect(execa.mock.calls[0][1]).not.toContain('-silent');
   });
 
@@ -80,6 +85,7 @@ describe('subdomain lookup budgets', () => {
     });
 
     let signal!: AbortSignal;
+
     const resolveAnswers = vi.fn(
       () =>
         new Promise<never>((_, reject) => {
@@ -100,9 +106,11 @@ describe('subdomain lookup budgets', () => {
     expect(signal.aborted).toBe(true);
     expect(resolveAnswers).toHaveBeenCalledTimes(10);
     expect(result.results).toHaveLength(30);
+
     expect(result.results.every((item) => item.stillExists === null)).toBe(
       true,
     );
+
     expect(result.detailsReduced).toBe(true);
   });
 
