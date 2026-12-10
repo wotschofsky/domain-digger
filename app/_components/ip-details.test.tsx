@@ -66,14 +66,17 @@ describe('shared IP details', () => {
 
     expect(fetch).toHaveBeenCalledWith('/api/ip-details?ip=2001%3Adb8%3A%3A1');
     expect(container.textContent).toContain('2001:db8::1');
+
     expect(
       container.querySelectorAll('button[aria-label="Copy value"]'),
     ).toHaveLength(1);
+
     expect(
       Array.from(container.querySelectorAll('a[href^="/lookup/"]')).map(
         (link) => link.textContent,
       ),
     ).toEqual(['server2.example', 'server10.example']);
+
     for (const value of [
       'Example organization',
       'Example ISP',
@@ -83,12 +86,13 @@ describe('shared IP details', () => {
     ]) {
       expect(container.textContent).toContain(value);
     }
+
     expect(
       container.querySelector('[role="img"]')?.getAttribute('aria-label'),
     ).toBe('Map at 0, 0');
   });
 
-  it('missing reverse and location details read as not configured and unknown, with no empty map', async () => {
+  it('missing details show "not configured" and "unknown" and render no map', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ reverse: [] })),
@@ -180,9 +184,11 @@ describe('shared IP details', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'ip-api.com is unavailable',
     );
+
     expect(container.textContent).toContain(
       '2a02:8109:1234:5678:abcd:ef01:2345:6789',
     );
+
     expect(
       container.querySelectorAll('button[aria-label="Copy value"]'),
     ).toHaveLength(1);

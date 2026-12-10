@@ -44,6 +44,7 @@ const SEARCH_SUGGESTIONS_DEBOUNCE_MS = 500;
 
 const useSuggestions = (domain: string, enabled: boolean) => {
   const normalizedDomain = normalizeDomain(domain);
+
   const debouncedDomain = useDebounce(
     normalizedDomain,
     SEARCH_SUGGESTIONS_DEBOUNCE_MS,
@@ -250,7 +251,7 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
   const handleSuggestionMouseDown: MouseEventHandler<HTMLDivElement> = (
     event,
   ) => {
-    // Keep the input focused: blur would remove the option before click fires.
+    // Keep the input focused: blur can remove the option before click fires.
     event.preventDefault();
   };
 
@@ -333,7 +334,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
     <>
       <form ref={measureRef} className="relative" onSubmit={handleSubmit}>
         {initialValue && domain === initialValue ? (
-          // oxlint-disable-next-line nextjs/no-img-element -- Google serves a 64px favicon.
+          /* oxlint-disable-next-line nextjs/no-img-element --
+             Google serves a 64px favicon. */
           <img
             className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2"
             src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(initialValue)}`}
@@ -380,7 +382,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
             }, 100);
           }}
           disabled={state === FormStates.Submitting}
-          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Enabled only on pages where search is the primary action.
+          /* oxlint-disable-next-line jsx-a11y/no-autofocus -- Enabled only on
+             pages where search is the primary action. */
           autoFocus={props.autofocus}
         />
 
@@ -406,16 +409,20 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
           <Card className="absolute top-full left-0 z-10 h-min max-w-full p-1">
             <div
               id={suggestionsId}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Native suggestions cannot render the icons and IP preview.
+              /* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role --
+                 Native suggestions cannot render the icons and IP preview. */
               role="listbox"
               aria-label="Search suggestions"
             >
               {suggestions?.map((value, index) => (
-                // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- Arrow keys and Enter are handled by the focused combobox.
+                /* oxlint-disable-next-line
+                   jsx-a11y/click-events-have-key-events -- Arrow keys and
+                   Enter are handled by the focused combobox. */
                 <div
                   key={value.toString()}
                   id={`${suggestionsId}-${index}`}
-                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A native option cannot render this rich suggestion.
+                  /* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role --
+                     A native option cannot render this rich suggestion. */
                   role="option"
                   tabIndex={-1}
                   aria-selected={selectedSuggestion === index}
@@ -439,7 +446,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
                     </>
                   ) : (
                     <>
-                      {/* oxlint-disable-next-line nextjs/no-img-element -- Google serves a 64px favicon. */}
+                      {/* oxlint-disable-next-line nextjs/no-img-element --
+                          Google serves a 64px favicon. */}
                       <img
                         className="mr-2 inline-block size-4"
                         src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(value)}`}

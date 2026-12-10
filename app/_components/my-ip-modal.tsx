@@ -53,7 +53,7 @@ const AddressTabs: FC<Results> = ({ ipv4, ipv6 }) => (
 );
 
 const SelectedResults: FC<Results> = ({ ipv4, ipv6 }) => {
-  // Mount once the first address arrives. Late results never change the selection.
+  // Mount once the first address arrives; late ones never change the selection.
   const [version, setVersion] = useState<IpVersion>(() => (ipv4.data ? 4 : 6));
   const { reportEvent } = useAnalytics();
 

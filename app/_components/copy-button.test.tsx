@@ -70,6 +70,7 @@ describe('copy button', () => {
     expect(button.getAttribute('aria-label')).toBe('Copied');
     expect(document.activeElement).toBe(button);
     expect(toast).toHaveBeenCalledWith('Copied to clipboard');
+
     expect(reportEvent).toHaveBeenCalledWith('Copy Button: Click', {
       value: '2001:db8::1',
     });
@@ -87,7 +88,7 @@ describe('copy button', () => {
     expect(reportEvent).not.toHaveBeenCalled();
   });
 
-  it('clears the copied state for a new value and 2s after the latest copy', async () => {
+  it('clears the copied state for a new value and within 2s of the latest copy', async () => {
     vi.useFakeTimers();
     writeText.mockResolvedValue(undefined);
     const button = await render('192.0.2.1');

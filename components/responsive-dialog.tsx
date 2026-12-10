@@ -30,8 +30,8 @@ export type ResponsiveDialogProps = {
 };
 
 // Keep the header outside the mobile scroll area: Vaul's background extension
-// must never become scrollable content. Closed children unmount to stop fetching
-// and reset view-specific state when the dialog is next opened.
+// must never become scrollable content. Closed children unmount to stop
+// fetching and reset view-specific state when the dialog is next opened.
 export const ResponsiveDialog: FC<ResponsiveDialogProps> = ({
   open,
   onOpenChange,
@@ -66,9 +66,9 @@ export const ResponsiveDialog: FC<ResponsiveDialogProps> = ({
       <DialogContent
         className={cn('outline-hidden', className)}
         // Focus the dialog, not its first control (usually a minor action like
-        // a copy button): screen readers announce the title first, and that
-        // button's tooltip does not pop up while the dialog animates in. Vaul's
-        // drawer already skips autofocus.
+        // a copy button): it lets screen readers announce the title first, and
+        // that button's tooltip does not pop up while the dialog animates in.
+        // Vaul's drawer already skips autofocus.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus({ preventScroll: true });

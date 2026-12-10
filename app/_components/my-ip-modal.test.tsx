@@ -48,7 +48,7 @@ describe('My IP addresses', () => {
     });
   };
 
-  it('detects nothing until opened, then shows both families and reuses them on reopen', async () => {
+  it('detects nothing until opened, then shows both families and does not refetch on reopen', async () => {
     fetch.mockImplementation(
       async (url: string) =>
         new Response(
@@ -74,7 +74,7 @@ describe('My IP addresses', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('the preview and the dialog share in-flight detection and report it once per family', async () => {
+  it('the preview and the dialog share in-flight detection and report two detection events in total', async () => {
     const finish = new Map<string, (response: Response) => void>();
 
     fetch.mockImplementation(
@@ -117,6 +117,7 @@ describe('My IP addresses', () => {
 
     expect(container.textContent).toContain('192.0.2.1 / 2001:db8::1');
     expect(document.body.textContent).toContain('Details for 192.0.2.1');
+
     expect(
       reportEvent.mock.calls.filter(([event]) => event === 'My IP: Detection'),
     ).toHaveLength(2);
@@ -134,6 +135,7 @@ describe('My IP addresses', () => {
 
     expect(document.body.textContent).toContain('192.0.2.1');
     expect(document.body.textContent).toContain('Not detected');
+
     expect(reportEvent).toHaveBeenCalledWith('My IP: Detection', {
       version: 6,
       provider: 'icanhazip',
@@ -191,6 +193,7 @@ describe('My IP addresses', () => {
             ctrlKey: false,
           }),
         );
+
         other.click();
       });
 
@@ -199,7 +202,7 @@ describe('My IP addresses', () => {
     },
   );
 
-  it('ArrowRight switches to the other tab and its details within one tablist', async () => {
+  it('ArrowRight selects the other tab and shows its details, and only one tablist renders', async () => {
     fetch.mockImplementation(
       async (url: string) =>
         new Response(url.includes('ipv4.') ? '192.0.2.1' : '2001:db8::1'),
@@ -212,6 +215,7 @@ describe('My IP addresses', () => {
     );
 
     await act(async () => tabs[0].focus());
+
     await act(async () => {
       tabs[0].dispatchEvent(
         new KeyboardEvent('keydown', {
@@ -243,6 +247,7 @@ describe('My IP addresses', () => {
         'https://ipv6.icanhazip.com/',
       ]),
     );
+
     expect(fetch).toHaveBeenCalledTimes(2);
 
     const alternative = document.querySelector<HTMLButtonElement>(
@@ -259,6 +264,7 @@ describe('My IP addresses', () => {
 
     expect(document.body.textContent).toContain('2001:db8::1');
     expect(fetch).toHaveBeenCalledTimes(3);
+
     expect(
       reportEvent.mock.calls.filter(([event]) => event === 'My IP: Detection'),
     ).toHaveLength(3);
@@ -287,6 +293,7 @@ describe('My IP addresses', () => {
     await render(true);
 
     expect(fetch).toHaveBeenCalledTimes(3);
+
     expect(
       document.querySelector('[aria-label="Use ident.me for IPv6"]'),
     ).toBeNull();
@@ -313,6 +320,7 @@ describe('My IP addresses', () => {
     await act(async () => finishRetry(new Response('2001:db8::2')));
 
     expect(document.body.textContent).toContain('Details for 2001:db8::2');
+
     expect(reportEvent).toHaveBeenLastCalledWith('My IP: Detection', {
       version: 6,
       provider: 'ident.me',
@@ -336,6 +344,7 @@ describe('My IP addresses', () => {
     await render(true);
 
     expect(document.body.textContent).toContain('192.0.2.1');
+
     expect(
       document.querySelector<HTMLButtonElement>(
         '[role="tab"][aria-label^="IPv6"]',

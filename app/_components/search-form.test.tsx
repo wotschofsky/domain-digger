@@ -94,7 +94,7 @@ describe('search form', () => {
     [undefined, '2001:db8::1'],
     ['192.0.2.1', '2001:db8::1'],
   ])(
-    'always offers My IP with anonymized cached addresses and never revalidates them (%s, %s)',
+    'always offers My IP with any cached addresses anonymized (%s, %s)',
     async (ipv4, ipv6) => {
       if (ipv4)
         cache.set('user-ip:4', {
@@ -134,6 +134,7 @@ describe('search form', () => {
       });
 
       expect(fetcher).not.toHaveBeenCalled();
+
       expect(
         reportEvent.mock.calls.filter(([event]) => event === 'My IP: Open'),
       ).toHaveLength(0);
@@ -142,6 +143,7 @@ describe('search form', () => {
 
   it('anonymizes cached alternative-provider results without revealing the full IP on hover', async () => {
     const ipv6 = '2001:0db8:1234:5678:90ab:cdef:1234:5678';
+
     cache.set('user-ip:6', {
       data: { status: 'detected', provider: 'ident.me', ip: ipv6 },
     });
@@ -155,6 +157,7 @@ describe('search form', () => {
     expect(container.textContent).toContain(
       'Your IP addresses (2001:xxxx:xxxx:xxxx:…)',
     );
+
     expect(container.querySelector(`[title="${ipv6}"]`)).toBeNull();
     expect(container.textContent).not.toContain(ipv6);
     expect(fetcher).not.toHaveBeenCalled();
@@ -181,9 +184,11 @@ describe('search form', () => {
     await act(async () => input.focus());
 
     expect(fetch).toHaveBeenCalledTimes(2);
+
     expect(container.textContent).toContain(
       'Your IP addresses (203.xxx.xxx.xxx)',
     );
+
     expect(container.textContent).not.toContain('203.0.113.42');
     expect(container.querySelector('dialog[open]')).toBeNull();
 
@@ -192,6 +197,7 @@ describe('search form', () => {
     expect(container.textContent).toContain(
       'Your IP addresses (203.xxx.xxx.xxx, 2001:xxxx:xxxx:xxxx:…)',
     );
+
     expect(container.querySelector('dialog[open]')).toBeNull();
 
     await act(async () => {
@@ -211,6 +217,7 @@ describe('search form', () => {
         HTMLInputElement.prototype,
         'value',
       )!.set!.call(input, 'example.com');
+
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
@@ -228,10 +235,12 @@ describe('search form', () => {
 
     await act(async () => {
       input.focus();
+
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
         'value',
       )!.set!.call(input, 'draft.example');
+
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
@@ -255,15 +264,18 @@ describe('search form', () => {
         HTMLInputElement.prototype,
         'value',
       )!.set!.call(input, ' user@2001:db8::1 ');
+
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
 
     await act(async () => input.form!.requestSubmit());
 
     expect(container.querySelectorAll('dialog[open]')).toHaveLength(1);
+
     expect(
       container.querySelector('dialog[open]')?.getAttribute('aria-label'),
     ).toBe('IP Details for 2001:db8::1');
+
     expect(router.push).not.toHaveBeenCalled();
 
     await act(async () =>
@@ -328,14 +340,16 @@ describe('search form', () => {
       expect(container.querySelector('dialog[open]')).not.toBeNull();
       expect(input.getAttribute('aria-expanded')).toBe('false');
       expect(input.hasAttribute('aria-activedescendant')).toBe(false);
+
       expect(
         reportEvent.mock.calls.filter(([event]) => event === 'My IP: Open'),
       ).toEqual([['My IP: Open', {}]]);
+
       expect(router.push).not.toHaveBeenCalled();
     },
   );
 
-  it('can search again when Back reshows the form instance Activity hid instead of unmounting', async () => {
+  it('re-enables the input after a search when Back reshows the form instance Activity hid instead of unmounting', async () => {
     await render('visible');
     const input = container.querySelector<HTMLInputElement>('input')!;
 
@@ -344,8 +358,10 @@ describe('search form', () => {
         HTMLInputElement.prototype,
         'value',
       )!.set!.call(input, 'example.com');
+
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
+
     await act(async () => input.form!.requestSubmit());
 
     expect(router.push).toHaveBeenCalledWith('/lookup/example.com');
