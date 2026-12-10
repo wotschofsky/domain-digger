@@ -16,5 +16,6 @@ export const ClientOnly: FC<ClientOnlyProps> = ({ children }) => {
     getClientSnapshot,
     getServerSnapshot,
   );
+
   return clientReady ? children : null;
 };

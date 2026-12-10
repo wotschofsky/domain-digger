@@ -12,9 +12,11 @@ vi.mock('next/dynamic', () => ({
       <svg role="img" aria-label={`Map at ${location.join(', ')}`} />
     ),
 }));
+
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
+
 vi.mock('@/lib/analytics', () => ({
   useAnalytics: () => ({ reportEvent: vi.fn() }),
 }));
@@ -25,6 +27,7 @@ describe('shared IP details', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -36,7 +39,7 @@ describe('shared IP details', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the same address, sorted reverse records, and location details, including zero coordinates', async () => {
+  it('shows the address, naturally sorted reverse records and details, treating zero coordinates as a location', async () => {
     const fetch = vi.fn(async () =>
       Response.json({
         reverse: ['server10.example', 'server2.example'],
@@ -50,7 +53,9 @@ describe('shared IP details', () => {
         timezone: 'UTC',
       }),
     );
+
     vi.stubGlobal('fetch', fetch);
+
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map() }}>
@@ -58,6 +63,7 @@ describe('shared IP details', () => {
         </SWRConfig>,
       ),
     );
+
     expect(fetch).toHaveBeenCalledWith('/api/ip-details?ip=2001%3Adb8%3A%3A1');
     expect(container.textContent).toContain('2001:db8::1');
     expect(
@@ -82,11 +88,12 @@ describe('shared IP details', () => {
     ).toBe('Map at 0, 0');
   });
 
-  it('handles missing reverse and location details without leaving an empty map', async () => {
+  it('missing reverse and location details read as not configured and unknown, with no empty map', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Response.json({ reverse: [] })),
     );
+
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map() }}>
@@ -94,25 +101,29 @@ describe('shared IP details', () => {
         </SWRConfig>,
       ),
     );
+
     expect(container.textContent).toContain('not configured');
     expect(container.textContent).toContain('unknown');
     expect(container.querySelector('[role="img"]')).toBeNull();
   });
 
   it.each([200, 422])(
-    'preserves structured errors, avoids automatic retry, and retries when reopened (HTTP %s)',
+    'a structured error (HTTP %s) shows its payload and is not retried until reopened',
     async (status) => {
       const payload = {
         title: 'IP lookup failed',
         description: 'The provider could not find this address.',
         retryable: false,
       };
+
       const fetch = vi.fn(
         async () => new Response(JSON.stringify(payload), { status }),
       );
+
       vi.stubGlobal('fetch', fetch);
       const onErrorRetry = vi.fn();
       const cache = new Map();
+
       const render = async (open: boolean) => {
         await act(async () =>
           root.render(
@@ -122,15 +133,21 @@ describe('shared IP details', () => {
           ),
         );
       };
+
       await render(false);
+
       expect(fetch).not.toHaveBeenCalled();
+
       await render(true);
+
       expect(container.textContent).toContain(payload.title);
       expect(container.textContent).toContain(payload.description);
       expect(fetch).toHaveBeenCalledTimes(1);
       expect(onErrorRetry).not.toHaveBeenCalled();
+
       await render(false);
       await render(true);
+
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain(payload.title);
       expect(onErrorRetry).not.toHaveBeenCalled();
@@ -151,6 +168,7 @@ describe('shared IP details', () => {
         ),
       ),
     );
+
     await act(async () =>
       root.render(
         <SWRConfig value={{ provider: () => new Map() }}>
@@ -158,6 +176,7 @@ describe('shared IP details', () => {
         </SWRConfig>,
       ),
     );
+
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'ip-api.com is unavailable',
     );

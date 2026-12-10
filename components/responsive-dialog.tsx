@@ -41,6 +41,7 @@ export const ResponsiveDialog: FC<ResponsiveDialogProps> = ({
   className,
 }) => {
   const { width } = useWindowSize();
+
   if (width && width < 640)
     return (
       <Drawer open={open} onOpenChange={onOpenChange}>
@@ -59,15 +60,15 @@ export const ResponsiveDialog: FC<ResponsiveDialogProps> = ({
         </DrawerContent>
       </Drawer>
     );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn('outline-hidden', className)}
-        // Focus the dialog itself, not its first control: the first control is
-        // usually a minor action like a copy button, and focusing the dialog
-        // lets screen readers announce the title first. It also keeps that
-        // button's tooltip from popping up while the dialog animates in.
-        // Vaul's drawer already skips autofocus.
+        // Focus the dialog, not its first control (usually a minor action like
+        // a copy button): screen readers announce the title first, and that
+        // button's tooltip does not pop up while the dialog animates in. Vaul's
+        // drawer already skips autofocus.
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           (event.currentTarget as HTMLElement).focus({ preventScroll: true });

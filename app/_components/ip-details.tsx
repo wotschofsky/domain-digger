@@ -29,6 +29,7 @@ type IpDetailsProps = {
 
 export const IpDetails: FC<IpDetailsProps> = ({ ip, className }) => {
   const { data, error } = useIpDetails(ip);
+
   const fields = [
     {
       label: 'IP',
@@ -70,6 +71,7 @@ export const IpDetails: FC<IpDetailsProps> = ({ ip, className }) => {
     { label: 'Timezone', value: data?.timezone },
     // A failed lookup still shows the address and its copy button.
   ].filter(({ label }) => !error || label === 'IP');
+
   const location =
     data?.lat != null && data.lon != null
       ? ([data.lat, data.lon] as [number, number])

@@ -28,6 +28,7 @@ export const BookmarkletLink: FC = () => {
         tab.focus();
       })();
     `;
+
     const minifiedScript = rawScript
       .split('\n')
       .map((line) => line.trim())
