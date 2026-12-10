@@ -12,6 +12,9 @@ export type RdapContact = {
   address: string;
   phone: string;
   email: string;
+  // A web form or address a registry publishes in place of a redacted email
+  // (RFC 8605 §2.1).
+  contactUri: string;
 };
 
 // Says when the registry's database was exported, nothing about the domain.
@@ -75,8 +78,8 @@ export const isRdapDomain = (body: unknown): body is RdapDomain =>
   isObject(body) && body.objectClassName === 'domain';
 
 // The registry's own day, which leads an RFC 3339 timestamp and which
-// converting to UTC can move by one. Null for anything else: JavaScript would
-// read "0" as a day in 2000 and roll February 31 over into March.
+// converting to UTC can move by one. Null without a leading day that exists:
+// JavaScript would read "0" as a day in 2000 and roll February 31 into March.
 export const toDay = (timestamp: string) => {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(timestamp)?.[0];
   if (!day || isNaN(new Date(timestamp).getTime())) return null;
@@ -122,6 +125,10 @@ const readOrganization = (entity: Record<string, unknown>) => {
 const readName = (entity: Record<string, unknown>) =>
   toText(readProperty(entity, 'fn')) || readOrganization(entity);
 
+// A registry may send only the Unicode form of a name.
+const readHostname = ({ ldhName, unicodeName }: Record<string, unknown>) =>
+  toText(ldhName).toLowerCase() || toText(unicodeName);
+
 const readRoles = (entity: Record<string, unknown>) =>
   joinText(toList(entity.roles));
 
@@ -149,6 +156,7 @@ const readContact = (
     address: joinText(joinText(labelLines) ? labelLines : address, cc),
     phone: toText(readProperty(entity, 'tel')).replace(/^tel:/, ''),
     email: toText(readProperty(entity, 'email')),
+    contactUri: toText(readProperty(entity, 'contact-uri')),
   };
 };
 
@@ -164,9 +172,11 @@ const describeStatus = (status: string): string | null => {
   const name = status.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
   const [, party, hold, prohibited] =
     /^(client|server) (?:(hold)|(.+) prohibited)$/.exec(name) ?? [];
+
   if (!party) return STATUS_DESCRIPTIONS.get(name) ?? null;
 
   const who = party === 'client' ? 'registrar' : 'registry';
+
   if (hold) {
     return `The ${who} has taken the domain out of the DNS, so it does not resolve.`;
   }
@@ -185,12 +195,8 @@ export class RdapRecord {
     return isObject(this.domain.secureDNS) ? this.domain.secureDNS : {};
   }
 
-  // A registry may send only the Unicode form of the name.
   get name() {
-    return (
-      toText(this.domain.ldhName).toLowerCase() ||
-      toText(this.domain.unicodeName)
-    );
+    return readHostname(this.domain);
   }
 
   get registryId() {
@@ -258,12 +264,7 @@ export class RdapRecord {
 
   get nameservers() {
     return listObjects(this.domain.nameservers)
-      .map(({ ldhName, unicodeName }) =>
-        (toText(ldhName).toLowerCase() || toText(unicodeName)).replace(
-          /\.$/,
-          '',
-        ),
-      )
+      .map((nameserver) => readHostname(nameserver).replace(/\.$/, ''))
       .filter(Boolean);
   }
 

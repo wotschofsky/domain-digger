@@ -128,9 +128,12 @@ export const lookupRegistrationData = async (
   domain: string,
   source?: 'whois',
 ): Promise<RegistrationData | null> => {
-  if (source === 'whois') return lookupWhoisData(domain);
+  // Both lookups find their server by the last label, which a root dot empties.
+  const name = domain.replace(/\.$/, '');
 
-  const rdap = await lookupRdap(domain);
+  if (source === 'whois') return lookupWhoisData(name);
+
+  const rdap = await lookupRdap(name);
   if (rdap.status === 'not-found') return null;
 
   if (rdap.status === 'found') {
@@ -140,7 +143,7 @@ export const lookupRegistrationData = async (
   let responses: [server: string, raw: string][];
 
   try {
-    responses = await lookupWhois(domain);
+    responses = await lookupWhois(name);
   } catch (error) {
     throw createFailure(rdap.status, error);
   }

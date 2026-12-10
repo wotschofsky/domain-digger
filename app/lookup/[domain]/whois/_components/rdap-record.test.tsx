@@ -102,6 +102,68 @@ describe('RdapRecordView', () => {
     expect(readRows(markup)).toEqual([['Domain', 'example.de']]);
   });
 
+  it('links only the name servers the lookup pages accept', () => {
+    const markup = renderToStaticMarkup(
+      <RdapRecordView
+        server="rdap.example"
+        now={new Date('2026-12-08T16:00:00Z')}
+        record={
+          new RdapRecord({
+            objectClassName: 'domain',
+            nameservers: [
+              { ldhName: 'ns1.example.com' },
+              { unicodeName: 'ns1.bücher.example' },
+            ],
+          })
+        }
+      />,
+    );
+    const container = document.createElement('div');
+    container.innerHTML = markup;
+    expect(
+      [...container.querySelectorAll('li')].map((item) => [
+        item.textContent,
+        item.querySelector('a')?.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['ns1.example.com', '/lookup/ns1.example.com'],
+      ['ns1.bücher.example', undefined],
+    ]);
+  });
+
+  it('shows the web form a registry publishes in place of a redacted email', () => {
+    const markup = renderToStaticMarkup(
+      <RdapRecordView
+        server="rdap.example"
+        now={new Date('2026-12-08T16:00:00Z')}
+        record={
+          new RdapRecord({
+            objectClassName: 'domain',
+            entities: [
+              {
+                roles: ['registrant'],
+                vcardArray: [
+                  'vcard',
+                  [
+                    [
+                      'contact-uri',
+                      {},
+                      'uri',
+                      'https://registrar.example/contact',
+                    ],
+                  ],
+                ],
+              },
+            ],
+          })
+        }
+      />,
+    );
+    expect(readRows(markup)).toEqual([
+      ['Registrant', 'https://registrar.example/contact'],
+    ]);
+  });
+
   it('shows DS records the registry lists without the delegationSigned flag', () => {
     const markup = renderToStaticMarkup(
       <RdapRecordView

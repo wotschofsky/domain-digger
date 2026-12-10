@@ -110,13 +110,44 @@ describe('RdapRecord', () => {
     expect(record.registrar).toBe('Example Registrar');
   });
 
-  it('reads no day from a numeric eventDate, which JavaScript would read as 2000', () => {
+  it('reads a numeric eventDate as its text, which toDay reads no day from', () => {
     const record = new RdapRecord({
       objectClassName: 'domain',
       events: [{ eventAction: 'registration', eventDate: 0 }],
     });
 
-    expect(toDay(record.registeredAt)).toBeNull();
+    expect(record.registeredAt).toBe('0');
+  });
+
+  it('lists the web form a registry publishes in place of a redacted email', () => {
+    const record = new RdapRecord({
+      objectClassName: 'domain',
+      entities: [
+        {
+          roles: ['registrant'],
+          vcardArray: [
+            'vcard',
+            [
+              ['fn', {}, 'text', ''],
+              ['contact-uri', {}, 'uri', 'https://registrar.example/contact'],
+            ],
+          ],
+        },
+      ],
+    });
+
+    expect(record.contacts).toEqual([
+      {
+        role: 'Registrant',
+        name: '',
+        organization: '',
+        ianaId: '',
+        address: '',
+        phone: '',
+        email: '',
+        contactUri: 'https://registrar.example/contact',
+      },
+    ]);
   });
 
   it.each([
@@ -307,6 +338,7 @@ describe('RdapRecord', () => {
         address: '',
         phone: '',
         email: '',
+        contactUri: '',
       },
       {
         role: 'Registrar abuse contact',
@@ -316,6 +348,7 @@ describe('RdapRecord', () => {
         address: '',
         phone: '+1.6503198930',
         email: 'registrar-abuse@cloudflare.com',
+        contactUri: '',
       },
     ]);
     expect(record.statuses).toEqual([
@@ -370,6 +403,7 @@ describe('RdapRecord', () => {
         address: '1120 S. Rackham Way, Meridian, 83642, US',
         phone: '',
         email: '',
+        contactUri: '',
       },
     ]);
   });
@@ -418,6 +452,7 @@ describe('RdapRecord', () => {
         address: '1 Main St, Suite 2, CA, US',
         phone: '',
         email: '',
+        contactUri: '',
       },
     ]);
   });
@@ -442,7 +477,7 @@ describe('RdapRecord', () => {
     ['a null status', { status: [null] }],
     ['a null nameserver', { nameservers: [null] }],
     ['an event without a date', { events: [{ eventAction: 'expiration' }] }],
-    ['an event with a numeric date', { events: [{ eventDate: 0 }] }],
+    ['an event without an action', { events: [{ eventDate: '2020-01-01' }] }],
     ['an entity without details', { entities: [{ roles: 'registrar' }] }],
     ['a DS record without numbers', { secureDNS: { dsData: [{}, null] } }],
     [

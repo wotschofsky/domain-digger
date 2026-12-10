@@ -17,6 +17,7 @@ import {
 import { getAlgorithmName, getDigestName } from '@/lib/dnssec/algorithms';
 import { type RdapContact, type RdapRecord, toDay } from '@/lib/rdap-record';
 import { formatRelativeTime } from '@/lib/relative-time';
+import { isValidDomain } from '@/lib/utils';
 
 import { DomainLink } from '../../../../_components/domain-link';
 
@@ -50,7 +51,7 @@ type EventRowProps = RdapRecord['events'][number] & { now: Date };
 
 const EventRow: FC<EventRowProps> = ({ label, date, now }) => {
   const day = toDay(date);
-  // A date the registry formats in its own way is shown as sent.
+  // A date toDay reads no day from is shown as sent.
   if (!day) return <Row label={label}>{date}</Row>;
 
   return (
@@ -75,6 +76,7 @@ const ContactRow: FC<ContactRowProps> = ({ contact }) => {
     contact.address,
     contact.phone,
     contact.email,
+    contact.contactUri,
   ].filter(Boolean);
 
   return (
@@ -166,7 +168,11 @@ export const RdapRecordView: FC<RdapRecordViewProps> = ({
               <ul>
                 {record.nameservers.map((nameserver) => (
                   <li key={nameserver}>
-                    <DomainLink domain={nameserver} />
+                    {isValidDomain(nameserver) ? (
+                      <DomainLink domain={nameserver} />
+                    ) : (
+                      nameserver
+                    )}
                   </li>
                 ))}
               </ul>

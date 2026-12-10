@@ -239,6 +239,18 @@ describe('lookupRegistrationData', () => {
     expect(lookupRdap).not.toHaveBeenCalled();
   });
 
+  it('asks RDAP and WHOIS about a name with a root dot as the name without it', async () => {
+    lookupRdap.mockResolvedValue({ status: 'unsupported' });
+    lookupWhois.mockResolvedValue([]);
+    await lookupRegistrationData('www.example.com.');
+    await lookupRegistrationData('www.example.com.', 'whois');
+    expect(lookupRdap.mock.calls).toEqual([['www.example.com']]);
+    expect(lookupWhois.mock.calls).toEqual([
+      ['www.example.com'],
+      ['www.example.com'],
+    ]);
+  });
+
   it('has nothing to show when WHOIS is forced and no server sent any text', async () => {
     lookupWhois.mockResolvedValue([]);
     expect(await lookupRegistrationData('example.com', 'whois')).toBeNull();
