@@ -43,7 +43,7 @@ const FAILURE_MESSAGES: Record<LookupFailure, UserFacingErrorPayload> = {
   failed: {
     title: 'WHOIS lookup failed',
     description:
-      "We couldn't reach the registry's servers for this domain. They may be temporarily unavailable. Please try again shortly.",
+      "The registry's servers gave us no answer for this domain. They may be temporarily unavailable. Please try again shortly.",
     retryable: true,
   },
 };
