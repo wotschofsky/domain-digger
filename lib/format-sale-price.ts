@@ -1,4 +1,6 @@
-/** Format an RFC 10023 price without converting its exact decimal to a float. */
+/**
+ * Format an RFC 10023 price without converting its exact decimal to a float.
+ */
 export const formatSalePrice = (price: string): string => {
   const match = /^([A-Z]+) (\d+(?:\.\d+)?)$/.exec(price);
   if (!match) return price;
@@ -8,6 +10,7 @@ export const formatSalePrice = (price: string): string => {
   const amount = rawAmount.includes('.')
     ? rawAmount.replace(/\.?0+$/, '')
     : rawAmount;
+
   const fractionDigits = amount.split('.')[1]?.length ?? 0;
   if (fractionDigits > 100) return price;
 
@@ -18,6 +21,7 @@ export const formatSalePrice = (price: string): string => {
         style: 'currency',
         currency,
       }).resolvedOptions().maximumFractionDigits ?? 2;
+
     const digits = Math.max(currencyDigits, fractionDigits);
 
     return new Intl.NumberFormat('en-US', {

@@ -19,7 +19,7 @@ export type Registration =
       dnssec: string | null;
     }
   | { status: 'unregistered' }
-  // Neither source answered, so registration is neither confirmed nor ruled out.
+  // Neither source answered: registration is neither confirmed nor ruled out.
   | { status: 'unknown'; reason: LookupFailure };
 
 const classifyFailure = (

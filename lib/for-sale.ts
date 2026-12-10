@@ -5,8 +5,10 @@ import { getBaseDomain, isValidDomain } from './utils';
 const VERSION = 'v=FORSALE1;';
 const MAX_ANSWERS = 256;
 const MAX_ANSWER_BYTES = 4096;
+
 // The schemes RFC 10023 recommends (§2.2.3), most preferred first (§4).
 const LINK_SCHEMES = ['https:', 'http:', 'mailto:', 'tel:'];
+
 // A dotted DNS name as the URL parser serializes it: no IP address, no
 // single-label or wildcard host.
 const HOSTNAME =
@@ -22,18 +24,21 @@ export type ForSaleSummary = {
   listing: ForSaleListing | null;
 };
 
-const safeLink = (value: string): string | null => {
+const toSafeLink = (value: string): string | null => {
   // oxlint-disable-next-line no-control-regex -- rejecting control characters is the point
   if (/[\s\u0000-\u001f\u007f-\u009f\p{Bidi_Control}]/u.test(value))
     return null;
+
   try {
     const url = new URL(value);
     if (!LINK_SCHEMES.includes(url.protocol)) return null;
     if (url.username || url.password || (!url.pathname && !url.hostname))
       return null;
+
     // "https://a.example;http://b.example" parses as one URL with a bogus host.
     if (url.protocol.startsWith('http') && !HOSTNAME.test(url.hostname))
       return null;
+
     return url.href;
   } catch {
     return null;
@@ -47,6 +52,7 @@ const compare = (a: string | number, b: string | number) =>
 const compareAmounts = (a: string, b: string) => {
   const [integerA, fractionA = ''] = a.replace(/^0+(?=\d)/, '').split('.');
   const [integerB, fractionB = ''] = b.replace(/^0+(?=\d)/, '').split('.');
+
   return (
     compare(integerA.length, integerB.length) ||
     compare(integerA, integerB) ||
@@ -59,6 +65,7 @@ const compareAmounts = (a: string, b: string) => {
 const comparePrices = (a: string, b: string) => {
   const [currencyA, amountA] = a.split(' ');
   const [currencyB, amountB] = b.split(' ');
+
   return (
     compare(currencyA, currencyB) ||
     compareAmounts(amountA, amountB) ||
@@ -70,14 +77,16 @@ const comparePrices = (a: string, b: string) => {
 // ones: lookalike names are a risk there (§4), and their punycode form is
 // harder to check before opening the link.
 const compareLinks = (a: string, b: string) => {
-  const preference = (link: string) =>
+  const getPreference = (link: string) =>
     2 * LINK_SCHEMES.findIndex((scheme) => link.startsWith(scheme)) +
     Number(/^https?:\/\/(?:[^/?#]*\.)?xn--/.test(link));
-  return compare(preference(a), preference(b)) || compare(a, b);
+
+  return compare(getPreference(a), getPreference(b)) || compare(a, b);
 };
 
-// Parse decoded TXT RDATA, not DNS presentation strings. A valid version alone
-// is a sale signal, even when the optional content is unknown or invalid (§2.1).
+// Parse decoded TXT RDATA, not DNS presentation strings. A valid version
+// alone is a sale signal, even when the optional content is unknown or invalid
+// (§2.1).
 export const parseForSaleRecords = (
   records: string[],
 ): ForSaleListing | null => {
@@ -102,12 +111,13 @@ export const parseForSaleRecords = (
     if (tag === 'fval' && /^[A-Z]+[0-9]+(?:\.[0-9]+)?$/.test(value)) {
       prices.add(value.replace(/^([A-Z]+)/, '$1 '));
     } else if (tag === 'furi') {
-      const link = safeLink(value);
+      const link = toSafeLink(value);
       if (link) links.add(link);
     }
     // ftxt is free text nothing displays; fcod is a cooperating party's
     // opaque code, not a URL we can decode.
   }
+
   return {
     prices: [...prices].sort(comparePrices),
     links: [...links].sort(compareLinks),
@@ -128,6 +138,7 @@ const decodeTxt = (data: string): string | null => {
     for (let i = 0; i < content.length;) {
       if (content[i] === '\\') {
         const decimal = content.slice(i + 1, i + 4);
+
         if (/^[0-9]{3}$/.test(decimal)) {
           const octet = Number(decimal);
           if (octet > 255) return null;
@@ -135,8 +146,10 @@ const decodeTxt = (data: string): string | null => {
           i += 4;
           continue;
         }
+
         i++;
       }
+
       const character = String.fromCodePoint(content.codePointAt(i)!);
       bytes.push(...new TextEncoder().encode(character));
       i += character.length;
@@ -165,6 +178,7 @@ const lookupListing = async (
     `_for-sale.${name}`,
     'TXT',
   );
+
   if (
     answers.length > MAX_ANSWERS ||
     answers.some(
@@ -179,12 +193,13 @@ const lookupListing = async (
     .filter((answer) => answer.type === 16)
     .map((answer) => decodeTxt(answer.data))
     .filter((record): record is string => record !== null);
+
   return parseForSaleRecords(records);
 };
 
 // The name a listing is looked up on first: the searched name, without a
 // wildcard label.
-export const forSaleName = (domain: string) =>
+export const getForSaleName = (domain: string) =>
   toCanonicalDnsName(domain).replace(/^\*\./, '');
 
 export const lookupForSale = async (
@@ -200,7 +215,7 @@ export const lookupForSale = async (
   // searched name comes first. The registrable domain is the only fallback:
   // www.example.com still shows that example.com is for sale, but no name
   // in between is queried.
-  const name = forSaleName(domain);
+  const name = getForSaleName(domain);
   const names = [...new Set([name, baseDomain])].filter(
     (candidate) => `_for-sale.${candidate}`.length <= 253,
   );
@@ -208,14 +223,17 @@ export const lookupForSale = async (
   const resolver = new CloudflareDoHResolver({
     signal: AbortSignal.timeout(2500),
   });
+
   const results = await Promise.allSettled(
     names.map((candidate) => lookupListing(resolver, candidate)),
   );
+
   for (const [index, result] of results.entries()) {
     // The fallback only counts once the searched name is known to have no
     // listing, so a failed lookup of that name never shows the fallback's.
     if (result.status === 'rejected') throw result.reason;
     if (result.value) return { domain: names[index], listing: result.value };
   }
+
   return { domain: baseDomain, listing: null };
 };

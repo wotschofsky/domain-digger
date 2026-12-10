@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 
 import { useLogger, withEvlog } from '@/lib/evlog';
 import {
-  forSaleName,
   type ForSaleSummary,
+  getForSaleName,
   lookupForSale,
 } from '@/lib/for-sale';
 import { formatSalePrice } from '@/lib/format-sale-price';
@@ -70,7 +70,7 @@ const toTiles = (
     sale: sale?.listing
       ? {
           fallbackDomain:
-            sale.domain === forSaleName(domain) ? null : sale.domain,
+            sale.domain === getForSaleName(domain) ? null : sale.domain,
           prices: sale.listing.prices.map(formatSalePrice),
           // Links arrive most preferred first (https, http, mailto, tel);
           // a phone number is not linked.

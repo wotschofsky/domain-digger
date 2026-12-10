@@ -53,6 +53,7 @@ describe('subdomain lookup budgets', () => {
     );
 
     const resolveAnswers = vi.fn().mockResolvedValue({ answers: [] });
+
     const result = await findSubdomains('example.com', () => ({
       resolveAnswers,
     }));

@@ -10,12 +10,13 @@ type WhoisResponse = {
   raw: string;
 };
 
-// The one way whoiser is called. whoiser resolves socket errors and timeouts
-// as { error } per server, so a lookup no server answered rejects as well.
+// whoiser resolves socket errors and timeouts as { error } per server, so a
+// lookup no server answered rejects here.
 const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
   const results = Object.entries(
     await whoisDomain(domain, { raw: true, timeout: 5000 }),
   );
+
   const answered = results.filter(([, data]) => !('error' in data));
   if (!answered.length) {
     throw new Error(
@@ -25,6 +26,7 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
 
   return answered.map(([server, data]) => {
     const raw = data.__raw;
+
     return {
       server,
       data,
@@ -114,6 +116,7 @@ export const getWhoisOutcome = async (
   }
 
   const { data, raw } = response;
+
   if (
     UNREGISTERED_INDICATORS.some((indicator) =>
       raw.toLowerCase().includes(indicator),
@@ -123,6 +126,7 @@ export const getWhoisOutcome = async (
   }
 
   const createdAt = new Date(String(data['Created Date']));
+
   return {
     status: 'registered',
     registrar: data['Registrar']?.toString() || null,

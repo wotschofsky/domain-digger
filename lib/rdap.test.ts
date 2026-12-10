@@ -7,7 +7,6 @@ const fetchMock = vi.fn();
 
 type Answer = () => Response | Promise<Response>;
 
-// Serve the bootstrap file from `bootstrap` and every RDAP query from `rdap`.
 const serve = (bootstrap: Answer, rdap: Answer) =>
   fetchMock.mockImplementation(async (url: string) =>
     url === 'https://data.iana.org/rdap/dns.json' ? bootstrap() : rdap(),
@@ -25,6 +24,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('fetch', fetchMock);
 });
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe('lookupRdap', () => {
@@ -36,6 +36,7 @@ describe('lookupRdap', () => {
       ),
       domainObject,
     );
+
     expect(await lookupRdap('example.com')).toEqual({
       status: 'found',
       record: expect.any(RdapRecord),
@@ -55,6 +56,7 @@ describe('lookupRdap', () => {
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       domainObject,
     );
+
     expect(await lookupRdap('example.de')).toMatchObject({ status: 'found' });
     expect(fetchMock).toHaveBeenLastCalledWith(
       'https://rdap.denic.de/domain/example.de',
@@ -65,6 +67,7 @@ describe('lookupRdap', () => {
   it('prefers the bootstrap entry over an unlisted server', async () => {
     serve(services([['de'], ['https://rdap.example/']]), domainObject);
     await lookupRdap('example.de');
+
     expect(fetchMock).toHaveBeenLastCalledWith(
       'https://rdap.example/domain/example.de',
       expect.anything(),
@@ -76,6 +79,7 @@ describe('lookupRdap', () => {
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       domainObject,
     );
+
     expect(await lookupRdap('example.gr')).toEqual({ status: 'unsupported' });
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       'https://data.iana.org/rdap/dns.json',
@@ -85,6 +89,7 @@ describe('lookupRdap', () => {
 
   it('is unsupported for a TLD the bootstrap file lists without a URL', async () => {
     serve(services([['gr'], ['']]), domainObject);
+
     expect(await lookupRdap('example.gr')).toEqual({ status: 'unsupported' });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
@@ -94,6 +99,7 @@ describe('lookupRdap', () => {
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       () => new Response(null, { status: 404 }),
     );
+
     expect(await lookupRdap('example.com')).toEqual({ status: 'not-found' });
   });
 
@@ -112,6 +118,7 @@ describe('lookupRdap', () => {
     ['a body that is not JSON', () => new Response('<html></html>')],
   ])('fails without rejecting on %s', async (_, rdap) => {
     serve(services([['com'], ['https://rdap.verisign.com/com/v1/']]), rdap);
+
     expect(await lookupRdap('example.com')).toEqual({ status: 'failed' });
   });
 
@@ -120,6 +127,7 @@ describe('lookupRdap', () => {
       services([['com'], ['https://rdap.verisign.com/com/v1/']]),
       () => new Response(null, { status: 429 }),
     );
+
     expect(await lookupRdap('example.com')).toEqual({ status: 'rate-limited' });
   });
 
@@ -136,6 +144,7 @@ describe('lookupRdap', () => {
     'asks only the unlisted servers, and fails for other TLDs, when the bootstrap file %s',
     async (_, bootstrap) => {
       serve(bootstrap, domainObject);
+
       expect(await lookupRdap('example.de')).toMatchObject({ status: 'found' });
       // Not "unsupported": a later try can read the file and find a server.
       expect(await lookupRdap('example.com')).toEqual({ status: 'failed' });
