@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 
-const manifest = (): MetadataRoute.Manifest => ({
+const generateManifest = (): MetadataRoute.Manifest => ({
   name: 'Domain Digger: DNS, WHOIS lookup & more',
   short_name: 'Domain Digger',
   description:
@@ -25,4 +25,4 @@ const manifest = (): MetadataRoute.Manifest => ({
   ],
 });
 
-export default manifest;
+export default generateManifest;

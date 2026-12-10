@@ -31,7 +31,7 @@ const getProgrammaticPaths = async () => {
 };
 
 // Cached so the sitemap prerenders instead of querying BigQuery per request
-const sitemap = async (): Promise<MetadataRoute.Sitemap> => {
+const generateSitemap = async (): Promise<MetadataRoute.Sitemap> => {
   'use cache';
   cacheLife('max');
 
@@ -57,4 +57,4 @@ const sitemap = async (): Promise<MetadataRoute.Sitemap> => {
   ];
 };
 
-export default sitemap;
+export default generateSitemap;

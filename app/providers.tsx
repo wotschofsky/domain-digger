@@ -9,8 +9,8 @@ import { SWRConfig } from 'swr';
 import { env } from '@/env';
 import { useAnalytics } from '@/lib/analytics';
 
-// Trial: reports every visitor's BotID verdict to Plausible, to measure the
-// share BotID would drop from analytics before analytics are gated on it.
+// Reports every visitor's BotID verdict to Plausible, to measure the share
+// BotID would drop from analytics before analytics are gated on it.
 export const reportBotIdVerdict = (
   reportEvent: ReturnType<typeof useAnalytics>['reportEvent'],
 ) =>
@@ -48,8 +48,8 @@ const CustomizedPlausibleProvider: FC<CustomizedPlausibleProviderProps> = ({
 
   return (
     <PlausibleProvider
-      // The legacy script keeps the existing env vars working. Moving to the
-      // site-specific pa-XXXXX.js URL from the Plausible dashboard drops it.
+      // The legacy script keeps the existing env vars working; replace it with
+      // the site-specific pa-XXXXX.js URL from the Plausible dashboard.
       src={`${env.NEXT_PUBLIC_PLAUSIBLE_HOST ?? 'https://plausible.io'}/js/script.outbound-links.tagged-events.js`}
       scriptProps={
         {

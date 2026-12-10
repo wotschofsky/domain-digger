@@ -161,7 +161,8 @@ export const renderOpenGraphImage = async () => {
         <span>SSL Certs ✅</span>
       </span>
 
-      {/* oxlint-disable-next-line nextjs/no-img-element -- ImageResponse renders this image on the server. */}
+      {/* oxlint-disable-next-line nextjs/no-img-element --
+          ImageResponse renders it server-side */}
       <img
         alt=""
         src={`data:image/png;base64,${globeImage}`}
