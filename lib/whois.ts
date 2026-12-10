@@ -32,11 +32,6 @@ const queryWhois = async (domain: string): Promise<WhoisResponse[]> => {
   });
 };
 
-// whoiser reports a TLD without a WHOIS server only through its message. Its
-// 'TLD "x" not found' also covers an empty reply from IANA, so it is not one.
-export const hasNoWhoisServer = (error: unknown) =>
-  error instanceof Error && /^TLD for ".+" not supported$/.test(error.message);
-
 // Rejects when no WHOIS server answered. Servers that sent no text are left
 // out.
 export const lookupWhois = async (
@@ -81,6 +76,11 @@ type WhoisOutcome =
   | { status: 'unsupported' }
   // The lookup failed, so registration is neither confirmed nor ruled out.
   | { status: 'unknown' };
+
+// whoiser reports a TLD without a WHOIS server only through its message. Its
+// 'TLD "x" not found' also covers an empty reply from IANA, so it is not one.
+export const hasNoWhoisServer = (error: unknown) =>
+  error instanceof Error && /^TLD for ".+" not supported$/.test(error.message);
 
 export const getWhoisOutcome = async (
   domain: string,

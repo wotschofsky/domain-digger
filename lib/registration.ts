@@ -92,7 +92,7 @@ const createFailure = (rdap: RdapResult['status'], cause?: unknown) =>
 
 // What a registry published about a domain, as RDAP's record or as the text
 // each WHOIS server sent.
-export type RegistrationData =
+type RegistrationData =
   | { source: 'rdap'; server: string; record: RdapRecord }
   | { source: 'whois'; responses: [server: string, raw: string][] };
 
