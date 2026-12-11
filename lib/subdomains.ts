@@ -16,9 +16,9 @@ const DETAILS_CONCURRENCY = 10;
 
 const SUBFINDER_BIN = path.join(process.cwd(), 'bin', 'subfinder');
 
-// Some upstream sources (notably Subdomain Center) encode wildcard records
-// like `*.foo.bar` as the literal string `wildcard.foo.bar` because `*` isn't
-// a valid DNS label character. Convert back so the UI shows the asterisk.
+// Some sources, notably Subdomain Center, write `*.foo.bar` as
+// `wildcard.foo.bar` because `*` is not valid in a hostname; converting
+// back lets the UI show the asterisk.
 const denormalizeWildcard = (host: string) =>
   host.startsWith('wildcard.') ? `*.${host.slice('wildcard.'.length)}` : host;
 
@@ -49,15 +49,16 @@ const runSubfinder = async (domain: string) => {
         domain,
         '-json',
         '-cs', // collect-sources: emit one record per host with all sources
-        '-v', // Source-labelled discoveries arrive before the final JSON output.
+        // Source-labelled discoveries arrive before the final JSON output.
+        '-v',
         '-nc',
         '-duc',
         '-timeout',
         String(SUBFINDER_TIMEOUT_SECONDS),
       ],
       {
-        // Vercel's serverless filesystem is read-only except for /tmp; point
-        // subfinder's config dir there so first-run bootstrap can write.
+        // Only /tmp is writable in a Vercel serverless function, and subfinder
+        // writes its config dir under HOME on first run.
         env: { HOME: '/tmp' },
         timeout: DISCOVERY_DEADLINE_MS,
         killSignal: 'SIGKILL',
@@ -102,11 +103,13 @@ const parseDiscoveries = (stdout: string) =>
     .map(readDiscovery)
     .filter((discovery): discovery is Discovery => discovery !== null);
 
-// subfinder v2.17.0 buffers JSON until enumeration ends but streams `[source] host` to stderr;
-// without these lines a timeout SIGKILL discards every unflushed discovery.
-// Format pinned with the version in scripts/install-subfinder.sh.
+// subfinder v2.17.0 buffers JSON until enumeration ends but streams
+// `[source] host` to stderr; without these lines a timeout SIGKILL discards
+// every unflushed discovery. Format pinned with the version in
+// scripts/install-subfinder.sh.
 const recoverDiscoveries = (stdout: string, stderr: string): Discovery[] => {
   const discovered = new Map<string, Set<string>>();
+
   const add = ({ host, sources }: Discovery) => {
     const known = discovered.get(host) ?? new Set<string>();
     sources.forEach((source) => known.add(source));
@@ -140,6 +143,7 @@ export const findSubdomains = async (
   const startedAt = Date.now();
   const discovery = await runSubfinder(domain);
   const discoveryMs = Date.now() - startedAt;
+
   const results = discovery.discoveries
     .filter(({ host }) => isValidDomain(host) && host.endsWith(`.${domain}`))
     .map(({ host, sources }) => ({
@@ -176,7 +180,8 @@ export const findSubdomains = async (
                   (answer) => answer.type === 1,
                 );
             } catch {
-              // A failed DNS check says nothing about whether the discovered name exists.
+              // A failed DNS check says nothing about whether the discovered
+              // name exists.
             }
           }
         },

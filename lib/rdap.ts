@@ -47,6 +47,7 @@ const getListedServer = async (tld: string): Promise<string | undefined> => {
   }
 
   const { services } = (await response.json()) as Bootstrap;
+
   return services.find(([tlds]) => tlds.includes(tld))?.[1][0];
 };
 

@@ -21,6 +21,7 @@ const toText = (value: unknown) =>
 // A jCard is ['vcard', [[name, parameters, type, value], ...]].
 const readProperty = (entity: Record<string, unknown>, name: string) => {
   const [, properties] = toList(entity.vcardArray);
+
   const property = toList(properties).find(
     (property) => toList(property)[0] === name,
   );

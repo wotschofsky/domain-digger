@@ -14,6 +14,7 @@ export type CertsData = {
 
 export const lookupCerts = async (domain: string): Promise<CertsData> => {
   let response: Response;
+
   try {
     response = await fetch(
       'https://crt.sh?' +
@@ -63,6 +64,7 @@ export const lookupRelatedCerts = async (domain: string) => {
   const requests = [lookupCerts(domain)];
 
   const hasParentDomain = domain.split('.').filter(Boolean).length > 2;
+
   if (hasParentDomain) {
     const parentDomain = domain.split('.').slice(1).join('.');
     requests.push(lookupCerts(`*.${parentDomain}`));

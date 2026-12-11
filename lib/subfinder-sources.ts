@@ -1,6 +1,6 @@
-// Display label + canonical user-facing URL for each of subfinder's source IDs
-// (as listed by `subfinder -ls`). Falls back to the raw code with no URL when
-// a new source ships upstream before this map is updated.
+// A display label and canonical user-facing URL for each subfinder source ID
+// (`subfinder -ls`). A source this map does not list yet shows its raw ID
+// without a URL.
 type Source = { label: string; url?: string };
 
 const SOURCES: Record<string, Source> = {
