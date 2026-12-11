@@ -12,7 +12,7 @@ if (env.NODE_ENV === 'production' && !env.INTERNAL_API_SECRET) {
   throw new Error('INTERNAL_API_SECRET is required in production');
 }
 
-export const handler = async (request: Request) => {
+export const handleResolveRequest = async (request: Request) => {
   if (
     env.INTERNAL_API_SECRET &&
     env.INTERNAL_API_SECRET !== request.headers.get('authorization')
@@ -83,18 +83,19 @@ export const handler = async (request: Request) => {
     }
   }
 
-  // TODO Clean up this mess
   const resolver =
     resolverName === 'alibaba'
       ? new AlibabaDoHResolver()
       : resolverName === 'cloudflare'
         ? new CloudflareDoHResolver()
         : new GoogleDoHResolver();
+
   try {
     const response = await resolver.resolveRecordTypes(
       domain,
       types as RecordType[],
     );
+
     return NextResponse.json(response);
   } catch (error) {
     // Every type failed: pass the reason on for InternalDoHResolver to

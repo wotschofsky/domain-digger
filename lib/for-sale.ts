@@ -1,4 +1,4 @@
-import { canonicalDnsName } from './resolvers/base';
+import { toCanonicalDnsName } from './resolvers/base';
 import { CloudflareDoHResolver } from './resolvers/cloudflare';
 import { getBaseDomain, isValidDomain } from './utils';
 
@@ -185,7 +185,7 @@ const lookupListing = async (
 // The name a listing is looked up on first: the searched name, without a
 // wildcard label.
 export const forSaleName = (domain: string) =>
-  canonicalDnsName(domain).replace(/^\*\./, '');
+  toCanonicalDnsName(domain).replace(/^\*\./, '');
 
 export const lookupForSale = async (
   domain: string,

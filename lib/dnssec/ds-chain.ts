@@ -1,6 +1,6 @@
 import type { Answer, DnskeyData, DsData, RrsigData } from 'dns-packet';
 
-import { canonicalDnsName, type RecordType } from '@/lib/resolvers/base';
+import { type RecordType, toCanonicalDnsName } from '@/lib/resolvers/base';
 import { UserFacingError } from '@/lib/user-facing-error';
 
 import { linkKeys } from './ds';
@@ -214,7 +214,7 @@ export const resolveDsChain = async (
   query: DsChainQuery,
   now?: number,
 ): Promise<DsChain> => {
-  const name = canonicalDnsName(domain) || '.';
+  const name = toCanonicalDnsName(domain) || '.';
   const candidates = listApexCandidates(name);
   const zones = [judgeZone('.', await fetchRootRecords(query), 'intact', now)];
 

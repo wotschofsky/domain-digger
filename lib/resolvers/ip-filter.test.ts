@@ -12,7 +12,7 @@ describe('isPublicIp', () => {
       '1.2.3.4.5',
       'gggg::',
       '::g',
-    ])('returns false for %j', (input) => {
+    ])('rejects %j', (input) => {
       expect(isPublicIp(input)).toBe(false);
     });
   });

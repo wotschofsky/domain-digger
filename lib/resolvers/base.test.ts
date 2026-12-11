@@ -25,7 +25,6 @@ class MockResolver extends DnsResolver {
   }
 }
 
-// Resolves each type to its listed values, or rejects with its error.
 class FakeResolver extends DnsResolver {
   constructor(
     private readonly outcomes: Partial<Record<RecordType, string[] | Error>>,
@@ -39,6 +38,7 @@ class FakeResolver extends DnsResolver {
   ): Promise<ResolverResponse> {
     const outcome = this.outcomes[type] ?? [];
     if (outcome instanceof Error) throw outcome;
+
     return {
       records: outcome.map((data) => ({ name: domain, type, TTL: 300, data })),
       trace: [],
@@ -54,7 +54,7 @@ const refused = {
 
 // evlog JSON-stringifies events in production, so only what survives a JSON
 // round-trip reaches the log.
-const loggedFailures = (spy: { mock: { calls: unknown[][] } }) =>
+const getLoggedFailures = (spy: { mock: { calls: unknown[][] } }) =>
   spy.mock.calls
     .map(([event]) => JSON.parse(JSON.stringify(event)))
     .filter((event) => event.message === 'record_type_lookup_failed');
@@ -65,7 +65,7 @@ describe('DnsResolver', () => {
   });
 
   describe('resolveRecordType', () => {
-    it('should resolve a specific record type for a domain', async () => {
+    it('answers a single type through the subclass', async () => {
       const resolver = new MockResolver();
 
       const records = await resolver.resolveRecordType('example.com', 'A');
@@ -85,7 +85,7 @@ describe('DnsResolver', () => {
   });
 
   describe('resolveRecordTypes', () => {
-    it('should resolve all supported record types for a domain', async () => {
+    it('returns exactly one entry per requested type', async () => {
       const resolver = new MockResolver();
 
       const resolvedRecords = await resolver.resolveRecordTypes(
@@ -93,19 +93,17 @@ describe('DnsResolver', () => {
         ALL_RECORD_TYPES,
       );
 
-      // Ensure all record types are present and have the expected data
       ALL_RECORD_TYPES.forEach((type) => {
         expect(resolvedRecords[type]).toBeDefined();
         expect(resolvedRecords[type].records[0].type).toBe(type);
       });
 
-      // Ensure all and only the expected keys are present
       const expectedKeys = ALL_RECORD_TYPES;
       const resolvedKeys = Object.keys(resolvedRecords);
       expect(resolvedKeys.toSorted()).toEqual(expectedKeys.toSorted());
     });
 
-    it('should resolve only specified record types for a domain', async () => {
+    it('returns only the requested types', async () => {
       const resolver = new MockResolver();
 
       const resolvedRecords = await resolver.resolveRecordTypes('example.com', [
@@ -113,16 +111,14 @@ describe('DnsResolver', () => {
         'AAAA',
       ]);
 
-      // Ensure only the specified record types are present
       expect(Object.keys(resolvedRecords).toSorted()).toEqual(['A', 'AAAA']);
-
-      // Ensure the specified record types have the expected data
       expect(resolvedRecords['A'].records[0].data).toBe('data-for-A');
       expect(resolvedRecords['AAAA'].records[0].data).toBe('data-for-AAAA');
     });
 
-    it('keeps resolved types and marks each failed type with its error', async () => {
+    it('keeps resolved types and marks each failed type with its error, as plain JSON', async () => {
       vi.spyOn(log, 'warn').mockImplementation(() => {});
+
       const resolver = new FakeResolver({
         A: ['192.0.2.1'],
         PTR: new UserFacingError(refused),
@@ -160,6 +156,7 @@ describe('DnsResolver', () => {
     it('warns for expected failures and errors for bugs without exposing them', async () => {
       const logWarn = vi.spyOn(log, 'warn').mockImplementation(() => {});
       const logError = vi.spyOn(log, 'error').mockImplementation(() => {});
+
       const resolver = new FakeResolver({
         A: ['192.0.2.1'],
         PTR: new UserFacingError(refused, { cause: new Error('192.0.2.53') }),
@@ -175,7 +172,8 @@ describe('DnsResolver', () => {
       expect(result.PTR.error).toEqual(refused);
       expect(result.TXT.error?.title).toBe('DNS lookup failed');
       expect(JSON.stringify(result)).not.toContain('private transport details');
-      expect(loggedFailures(logWarn)).toEqual([
+
+      expect(getLoggedFailures(logWarn)).toEqual([
         expect.objectContaining({
           domain: 'example.com',
           recordType: 'PTR',
@@ -186,7 +184,8 @@ describe('DnsResolver', () => {
           }),
         }),
       ]);
-      expect(loggedFailures(logError)).toEqual([
+
+      expect(getLoggedFailures(logError)).toEqual([
         expect.objectContaining({
           recordType: 'TXT',
           error: expect.objectContaining({

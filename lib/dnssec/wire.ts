@@ -1,12 +1,12 @@
 import type { DnskeyData, RrsigData } from 'dns-packet';
 import { toType } from 'dns-packet/types';
 
-import { canonicalDnsName } from '@/lib/resolvers/base';
+import { toCanonicalDnsName } from '@/lib/resolvers/base';
 
 // Canonical wire forms (RFC 4034 §6): the bytes DS digests and RRSIGs cover.
 
 export const encodeName = (name: string): Buffer => {
-  const labels = canonicalDnsName(name).split('.').filter(Boolean);
+  const labels = toCanonicalDnsName(name).split('.').filter(Boolean);
 
   return Buffer.concat([
     ...labels.flatMap((label) => [
