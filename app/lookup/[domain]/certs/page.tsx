@@ -26,7 +26,6 @@ export const generateMetadata = async ({
 
 const CertsResultsPage: FC<CertsResultsPageProps> = async (props) => {
   const params = await props.params;
-
   const { domain } = params;
 
   const certs = await lookupRelatedCerts(domain);

@@ -2,7 +2,7 @@ import type { FC } from 'react';
 
 import { Skeleton } from '@/components/ui/skeleton';
 
-const zones = [
+const ZONES = [
   { nameWidth: 'w-8', keys: 2, ds: 2 },
   { nameWidth: 'w-16', keys: 2, ds: 1 },
   { nameWidth: 'w-36', keys: 1, ds: 1 },
@@ -18,7 +18,7 @@ const DnssecLoading: FC = () => (
       </header>
 
       <div className="space-y-4">
-        {zones.map((zone, index) => (
+        {ZONES.map((zone, index) => (
           <section
             key={index}
             className="rounded-lg border border-zinc-200 p-5 dark:border-zinc-800"
