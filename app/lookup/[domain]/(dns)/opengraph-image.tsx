@@ -14,7 +14,9 @@ type OGImageProps = {
   }>;
 };
 
-export const handler = async ({ params: paramsPromise }: OGImageProps) => {
+export const renderOpenGraphImage = async ({
+  params: paramsPromise,
+}: OGImageProps) => {
   const params = await paramsPromise;
 
   const [interRegularFont, interBoldFont, globeImage] = await Promise.all([
@@ -158,7 +160,8 @@ export const handler = async ({ params: paramsPromise }: OGImageProps) => {
         <span>SSL Certs ✅</span>
       </span>
 
-      {/* oxlint-disable-next-line nextjs/no-img-element -- ImageResponse renders this image on the server. */}
+      {/* oxlint-disable-next-line nextjs/no-img-element --
+          ImageResponse renders this image on the server. */}
       <img
         alt=""
         src={`data:image/png;base64,${globeImage.toString('base64')}`}
@@ -192,4 +195,4 @@ export const handler = async ({ params: paramsPromise }: OGImageProps) => {
   );
 };
 
-export default handler;
+export default renderOpenGraphImage;

@@ -35,6 +35,7 @@ export const RecordRow: FC<RecordRowProps> = ({
         const normalizedMatch = match.endsWith('.')
           ? match.slice(0, -1)
           : match;
+
         return <DomainLink domain={normalizedMatch} />;
       },
     );

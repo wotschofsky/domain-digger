@@ -59,6 +59,7 @@ type ResultsTabsProps = {
 export const ResultsTabs: FC<ResultsTabsProps> = ({ domain }) => {
   const router = useRouter();
   const selectedSegment = useSelectedLayoutSegment();
+
   const selectedIndex = LOOKUP_FEATURES.findIndex(
     (tab) => tab.segment === selectedSegment,
   );

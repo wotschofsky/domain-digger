@@ -27,6 +27,7 @@ const SKIP_BUTTON_DELAY = ms('5s');
 export const StarReminder: FC = () => {
   const { reportEvent } = useAnalytics();
   const [eligibleDismissal, setEligibleDismissal] = useState<number>();
+
   const [secondsRemaining, setSecondsRemaining] = useState(
     Math.ceil(SKIP_BUTTON_DELAY / 1000),
   );
@@ -37,6 +38,7 @@ export const StarReminder: FC = () => {
     'star-reminder.starred',
     false,
   );
+
   const [lastDismissed, setLastDismissed] = useLocalStorage<number | undefined>(
     'star-reminder.last-dismissed',
     undefined,
@@ -55,10 +57,12 @@ export const StarReminder: FC = () => {
     }
 
     const timeUntilVisible = lastDismissed + TIMEOUT_PERIOD - Date.now();
+
     const timeout = setTimeout(
       () => setEligibleDismissal(lastDismissed),
       timeUntilVisible > 0 ? timeUntilVisible + 100 : 0,
     );
+
     return () => clearTimeout(timeout);
   }, [lastDismissed, setLastDismissed]);
 
@@ -93,12 +97,14 @@ export const StarReminder: FC = () => {
 
   useEffect(() => {
     const style = document.createElement('style');
+
     style.innerHTML = `
       @keyframes avatar-bounce {
         0%, 100% { transform: translateY(0); }
         50% { transform: translateY(-10px); }
       }
     `;
+
     document.head.appendChild(style);
 
     return () => {
@@ -116,7 +122,7 @@ export const StarReminder: FC = () => {
 
   const mostRecentStargazer = data.recentStargazers[0]?.name;
 
-  // check for truthy name to prevent "undefined and 3 others"
+  // A missing name must not print "undefined and 3 others"
   const stargazersMessage = mostRecentStargazer
     ? `${mostRecentStargazer} and ${data.totalStars - 1} others\nhave recently starred Domain Digger`
     : `${data.totalStars} people have starred Domain Digger`;
@@ -128,12 +134,13 @@ export const StarReminder: FC = () => {
           <AlertDialogTitle className="text-center text-lg font-bold">
             Enjoying Domain Digger?
           </AlertDialogTitle>
-          {/* asChild: the default <p> cannot contain the div/p children below */}
+          {/* asChild: the default <p> cannot contain the div/p children */}
           <AlertDialogDescription asChild>
             <div className="space-y-4">
               <div className="flex justify-center">
                 {data.recentStargazers.map((user, index) => (
-                  // oxlint-disable-next-line nextjs/no-img-element -- Fetch these small, optional avatars directly from GitHub.
+                  /* oxlint-disable-next-line nextjs/no-img-element --
+                     Fetch these small, optional avatars directly from GitHub. */
                   <img
                     key={index}
                     className="aspect-square w-8 scale-125 rounded-full border-2 border-white bg-zinc-200 dark:border-zinc-900 dark:bg-zinc-800"
