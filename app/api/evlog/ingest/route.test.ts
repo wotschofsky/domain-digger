@@ -24,6 +24,7 @@ const createRequest = (
 
   if (origin !== null) request.headers.set('origin', origin);
   if (referer !== undefined) request.headers.set('referer', referer);
+
   if (contentType !== undefined)
     request.headers.set('content-type', contentType);
 
@@ -59,6 +60,7 @@ describe('client log ingestion', () => {
 
     expect(response.status).toBe(204);
     expect(logger.setLevel).toHaveBeenCalledWith('error');
+
     expect(logger.set).toHaveBeenCalledWith({
       source: 'client',
       clientLog: {
@@ -103,6 +105,7 @@ describe('client log ingestion', () => {
         contentType: 'text/plain',
       },
     );
+
     const readBody = vi.spyOn(request, 'text');
 
     const response = await POST(request);
@@ -122,6 +125,7 @@ describe('client log ingestion', () => {
       }),
       { origin: null },
     );
+
     const readBody = vi.spyOn(request, 'text');
 
     const response = await POST(request);
@@ -138,10 +142,12 @@ describe('client log ingestion', () => {
     );
 
     expect(response.status).toBe(400);
+
     expect(logger.warn).toHaveBeenCalledWith(
       'Rejected an invalid client log',
       expect.objectContaining({ source: 'client' }),
     );
+
     expect(logger.set).not.toHaveBeenCalled();
   });
 
@@ -149,13 +155,14 @@ describe('client log ingestion', () => {
     const response = await POST(createRequest('{'));
 
     expect(response.status).toBe(400);
+
     expect(logger.warn).toHaveBeenCalledWith(
       'Rejected an invalid client log',
       expect.objectContaining({ source: 'client' }),
     );
   });
 
-  it('rejects a body whose declared content length exceeds the limit', async () => {
+  it('rejects a declared content length over the limit without reading the body as text', async () => {
     const request = createRequest(
       JSON.stringify({
         level: 'info',
@@ -163,6 +170,7 @@ describe('client log ingestion', () => {
         service: 'domain-digger',
       }),
     );
+
     request.headers.set('content-length', String(100 * 1024 + 1));
     const readBody = vi.spyOn(request, 'text');
 
@@ -173,22 +181,25 @@ describe('client log ingestion', () => {
     expect(logger.set).not.toHaveBeenCalled();
   });
 
-  it('rejects an oversized UTF-8 body without a content length', async () => {
+  it('counts the size limit in UTF-8 bytes, not characters, without a content length', async () => {
     const body = JSON.stringify({
       level: 'info',
       timestamp: '2026-07-31T12:00:00.000Z',
       service: 'domain-digger',
       message: '€'.repeat(35_000),
     });
+
     const request = createRequest(body);
     request.headers.delete('content-length');
 
     const response = await POST(request);
 
     expect(body.length).toBeLessThan(100 * 1024);
+
     expect(new TextEncoder().encode(body).byteLength).toBeGreaterThan(
       100 * 1024,
     );
+
     expect(response.status).toBe(413);
     expect(logger.set).not.toHaveBeenCalled();
   });

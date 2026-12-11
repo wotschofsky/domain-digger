@@ -19,6 +19,7 @@ export const GET = withEvlog(async (request: Request) => {
 
   if (!ip || !isIP(ip)) {
     log.set({ status: 400, reason: 'invalid_ip', hasIp: Boolean(ip) });
+
     return NextResponse.json(
       {
         error: true,
@@ -35,12 +36,12 @@ export const GET = withEvlog(async (request: Request) => {
 
   let data: Awaited<ReturnType<typeof getIpDetails>>;
   let reverse: string[];
+
   try {
     [data, reverse] = await Promise.all([getIpDetails(ip), lookupReverse(ip)]);
   } catch (error) {
-    // A lookup that failed for a reason the visitor can act on (a private
-    // range, a reserved range) is not a server fault, so pass the message on
-    // instead of letting it become a bare 500 with nothing in it.
+    // A failure the visitor can act on (a private or reserved range) is not a
+    // server fault: pass its message on instead of an empty 500.
     if (!(error instanceof UserFacingError)) throw error;
 
     const status = error.payload.retryable ? 503 : 422;

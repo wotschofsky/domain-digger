@@ -17,7 +17,9 @@ export const POST = withEvlog(async (request: Request) => {
 
   const source =
     request.headers.get('origin') ?? request.headers.get('referer');
+
   const expectedHost = new URL(request.url).host;
+
   if (
     source === null ||
     !URL.canParse(source) ||
@@ -27,11 +29,13 @@ export const POST = withEvlog(async (request: Request) => {
   }
 
   const contentLength = Number(request.headers.get('content-length'));
+
   if (contentLength > MAX_BODY_SIZE_BYTES) {
     return new Response(null, { status: 413 });
   }
 
   const raw = await request.text().catch(() => undefined);
+
   if (
     raw !== undefined &&
     Buffer.byteLength(raw, 'utf8') > MAX_BODY_SIZE_BYTES
@@ -40,11 +44,13 @@ export const POST = withEvlog(async (request: Request) => {
   }
 
   let payload: unknown;
+
   try {
     payload = raw === undefined ? undefined : JSON.parse(raw);
   } catch {
     payload = undefined;
   }
+
   const result = clientLogSchema.safeParse(payload);
 
   if (!result.success) {
@@ -52,11 +58,13 @@ export const POST = withEvlog(async (request: Request) => {
       source: 'client',
       validationIssues: result.error.issues,
     });
+
     return new Response(null, { status: 400 });
   }
 
   const { level, ...clientLog } = result.data;
   logger.setLevel(level);
+
   logger.set({
     source: 'client',
     clientLog,
