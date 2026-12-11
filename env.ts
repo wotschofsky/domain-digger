@@ -2,7 +2,7 @@ import { createEnv } from '@t3-oss/env-nextjs';
 import { vercel } from '@t3-oss/env-nextjs/presets-zod';
 import { z } from 'zod';
 
-const safeJSONParse = (input: string) => {
+const tryParseJson = (input: string) => {
   try {
     return JSON.parse(input);
   } catch {
@@ -28,13 +28,13 @@ export const env = createEnv({
     GITHUB_TOKEN: z.string().optional(),
     GITHUB_SPONSORS_FEATURED_TIERS: z
       .string()
-      .transform(safeJSONParse)
+      .transform(tryParseJson)
       .pipe(z.array(z.string()))
       .optional(),
 
     SPONSORS: z
       .string()
-      .transform(safeJSONParse)
+      .transform(tryParseJson)
       .pipe(
         z.array(
           z.object({

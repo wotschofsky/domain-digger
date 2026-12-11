@@ -3,11 +3,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { parseSearchInput } from './lib/search-parser';
 
-const withEvlogHeaders = evlogMiddleware();
+const addEvlogHeaders = evlogMiddleware();
 
 export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname !== '/') {
-    return withEvlogHeaders(request);
+    return addEvlogHeaders(request);
   }
 
   const url = request.nextUrl.clone();
@@ -16,7 +16,6 @@ export async function proxy(request: NextRequest) {
 
   switch (parsed.type) {
     case 'domain':
-      // Redirect to the lookup page for valid domains
       url.pathname = `/lookup/${parsed.value}`;
       url.searchParams.delete('q');
       return NextResponse.redirect(url);
@@ -25,7 +24,6 @@ export async function proxy(request: NextRequest) {
     case 'invalid':
     case 'empty':
     default:
-      // For invalid searches, redirect to home page
       url.searchParams.delete('q');
       return NextResponse.redirect(url);
   }

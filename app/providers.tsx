@@ -9,9 +9,8 @@ import { SWRConfig } from 'swr';
 import { env } from '@/env';
 import { useAnalytics } from '@/lib/analytics';
 
-// Trial: reports BotID's verdict for every visitor as a Plausible event, so the
-// share of visitors it would drop from analytics can be measured before
-// analytics are gated on it.
+// Reports every visitor's BotID verdict to Plausible, to measure the share
+// BotID would drop from analytics before analytics are gated on it.
 export const reportBotIdVerdict = (
   reportEvent: ReturnType<typeof useAnalytics>['reportEvent'],
 ) =>
@@ -49,8 +48,8 @@ const CustomizedPlausibleProvider: FC<CustomizedPlausibleProviderProps> = ({
 
   return (
     <PlausibleProvider
-      // legacy script keeps the existing env vars working; move to the
-      // site-specific pa-XXXXX.js URL from the Plausible dashboard to drop this.
+      // The legacy script keeps the existing env vars working; replace it with
+      // the site-specific pa-XXXXX.js URL from the Plausible dashboard.
       src={`${env.NEXT_PUBLIC_PLAUSIBLE_HOST ?? 'https://plausible.io'}/js/script.outbound-links.tagged-events.js`}
       scriptProps={
         {
@@ -64,7 +63,7 @@ const CustomizedPlausibleProvider: FC<CustomizedPlausibleProviderProps> = ({
   );
 };
 
-const swrFetcher = async (url: string) => {
+const fetchJson = async (url: string) => {
   const response = await fetch(url);
   if (!response.ok) throw new Error(await response.text());
   return response.json();
@@ -80,11 +79,11 @@ export const Providers: FC<ProvidersProps> = ({ children }) => {
   return (
     <EvlogProvider
       service="domain-digger"
-      // Using the non-default endpoint since default _evlog is considered hidden by Next.js
+      // Not the default _evlog endpoint, which Next.js considers hidden
       transport={{ enabled: true, endpoint: '/api/evlog/ingest' }}
     >
       <ThemeProvider attribute="class">
-        <SWRConfig value={{ fetcher: swrFetcher }}>
+        <SWRConfig value={{ fetcher: fetchJson }}>
           <CustomizedPlausibleProvider>{children}</CustomizedPlausibleProvider>
         </SWRConfig>
       </ThemeProvider>

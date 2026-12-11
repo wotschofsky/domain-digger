@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Unix-only — Vercel deploys to Linux and macOS covers local dev. Windows
-# contributors should run via WSL or point SUBFINDER_BIN at a system install.
-# SHA-256 values come from subfinder's published checksums.txt and MUST be
-# refreshed alongside VERSION.
+# Unix only: Vercel deploys to Linux and macOS covers local dev. On Windows,
+# run it under WSL.
 set -euo pipefail
 
 VERSION='2.17.0'
@@ -13,6 +11,8 @@ bail() {
   if [ -n "${CI:-}${VERCEL:-}" ]; then exit 1; else exit 0; fi
 }
 
+# SHA-256 values come from subfinder's published checksums.txt and MUST be
+# refreshed alongside VERSION.
 case "$(uname -s)_$(uname -m)" in
   Linux_x86_64)  ASSET='linux_amd64';  SHA='a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37' ;;
   Linux_aarch64) ASSET='linux_arm64';  SHA='24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190' ;;
