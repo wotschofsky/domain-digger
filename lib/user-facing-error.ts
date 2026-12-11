@@ -1,8 +1,7 @@
-// Next.js redacts `error.message` for server-thrown errors in production but
-// forwards `error.digest` verbatim (this is how internal sentinels like
-// NEXT_REDIRECT and NEXT_HTTP_ERROR_FALLBACK;404 reach the client). We piggy-
-// back on that channel: the constructor sets a custom digest containing the
-// JSON payload, and `error.tsx` boundaries decode it back.
+// The payload travels as JSON in `error.digest`, which `error.tsx` boundaries
+// decode: Next.js redacts `error.message` of server-thrown errors in
+// production but forwards the digest verbatim, the channel its own sentinels
+// such as NEXT_REDIRECT and NEXT_HTTP_ERROR_FALLBACK;404 take to the client.
 
 const SENTINEL = '__USER_FACING_ERROR__:';
 
@@ -29,6 +28,7 @@ export const isUserFacingErrorPayload = (
   value: unknown,
 ): value is UserFacingErrorPayload => {
   const payload = value as Record<string, unknown> | null;
+
   return (
     typeof payload === 'object' &&
     payload !== null &&
@@ -42,11 +42,13 @@ export const parseUserFacingDigest = (
   digest: string | undefined,
 ): UserFacingErrorPayload | null => {
   if (!digest || !digest.startsWith(SENTINEL)) return null;
+
   try {
     const parsed: unknown = JSON.parse(digest.slice(SENTINEL.length));
     if (isUserFacingErrorPayload(parsed)) return parsed;
   } catch {
-    // fall through
+    // Malformed JSON gets the boundary's generic message instead of throwing
   }
+
   return null;
 };

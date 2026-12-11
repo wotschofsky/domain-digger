@@ -29,6 +29,7 @@ export const getStargazersSummary = async (
 ): Promise<StargazerSummary> => {
   if (!env.GITHUB_TOKEN) {
     log.warn({ message: 'github_token_missing', context: 'stargazers' });
+
     return {
       recentStargazers: Array.from({ length: limit }).map(() => ({
         name: 'GitHub User',
@@ -38,7 +39,6 @@ export const getStargazersSummary = async (
     };
   }
 
-  // Use GraphQL to get the most recent stargazers and total count
   const graphqlResponse = await fetch('https://api.github.com/graphql', {
     method: 'POST',
     headers: {
@@ -70,6 +70,7 @@ export const getStargazersSummary = async (
 
   if (!graphqlResponse.ok) {
     const body = await graphqlResponse.text();
+
     throw new Error(
       `Failed to fetch GitHub stargazers: ${graphqlResponse.status} ${graphqlResponse.statusText}\n${body}`,
     );

@@ -12,7 +12,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 
-import { withResolverParams } from '@/lib/lookup-features';
+import { keepResolverParams } from '@/lib/lookup-features';
 import { isWildcardDomain } from '@/lib/utils';
 
 type DomainLinkProps = {
@@ -29,7 +29,7 @@ export const DomainLink: FC<DomainLinkProps> = ({ domain }) => {
           <TooltipTrigger asChild>
             <Link
               className="underline decoration-dotted underline-offset-4 select-all"
-              href={withResolverParams(
+              href={keepResolverParams(
                 `/lookup/${domain.toLowerCase()}`,
                 searchParams.toString(),
               )}

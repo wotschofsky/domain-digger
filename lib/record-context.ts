@@ -9,6 +9,7 @@ export type RecordContextEntry = {
 
 const getIpsInfo = async (ips: string[]): Promise<Record<string, string[]>> => {
   const hosts = await hostLookupLoader.loadMany(ips);
+
   return Object.fromEntries(
     ips
       .map((ip, index) => [ip, hosts[index]])
@@ -24,6 +25,7 @@ export const getRecordContextEntries = async (
   const ips = records.A.records
     .map((r) => r.data)
     .concat(records.AAAA.records.map((r) => r.data));
+
   const ipsInfo = await getIpsInfo(ips);
 
   const flatRecords = Object.values(records).flatMap((r) => r.records);

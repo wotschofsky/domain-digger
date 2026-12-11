@@ -89,6 +89,7 @@ const fetchGitHubSponsors = async () => {
 
   if (!response.ok) {
     const body = await response.text();
+
     throw new Error(
       `Failed to fetch GitHub sponsors: ${response.status} ${response.statusText}\n${body}`,
     );
