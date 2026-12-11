@@ -25,6 +25,7 @@ vi.mock('node:dgram', async (importOriginal) => ({
       const socket = Object.assign(new EventEmitter(), {
         send: (query: Buffer) => {
           server.queries.push(query);
+
           setImmediate(() => {
             for (const reply of server.respond(query)) {
               socket.emit('message', reply, { address: '192.0.2.1', port: 53 });
@@ -33,6 +34,7 @@ vi.mock('node:dgram', async (importOriginal) => ({
         },
         close: () => socket,
       });
+
       return socket;
     },
   },
@@ -49,8 +51,9 @@ const sendUdpRequest = (request: Partial<AuthoritativeRequest>) =>
 
 // A FORMERR that echoes no question and no OPT record, the way the servers
 // of mail.protection.outlook.com reject EDNS, then the answer to the query.
-const bareFormerrThenAnswer = (query: Buffer): Buffer[] => {
+const respondBareFormerrThenAnswer = (query: Buffer): Buffer[] => {
   const id = query.readUInt16BE(0);
+
   return [
     // The rcode is the low four bits of the flags; 1 is FORMERR.
     dnsPacket.encode({ type: 'response', id, flags: 1 }),
@@ -65,28 +68,32 @@ const bareFormerrThenAnswer = (query: Buffer): Buffer[] => {
   ];
 };
 
-const lastQuery = (): DecodedPacket => dnsPacket.decode(server.queries.at(-1)!);
+const getLastQuery = (): DecodedPacket =>
+  dnsPacket.decode(server.queries.at(-1)!);
 
 describe('AuthoritativeResolver UDP transport', () => {
   it.each([
     [false, 0],
     [true, dnsPacket.DNSSEC_OK],
-  ])('advertises 1232 bytes with DNSSEC %s', async (dnssecOk, flags) => {
-    server.respond = bareFormerrThenAnswer;
+  ])(
+    'advertises a 1232-byte payload, with the DO bit only for DNSSEC (dnssecOk: %s)',
+    async (dnssecOk, flags) => {
+      server.respond = respondBareFormerrThenAnswer;
 
-    await sendUdpRequest({ dnssecOk });
+      await sendUdpRequest({ dnssecOk });
 
-    expect(lastQuery().additionals).toEqual([
-      expect.objectContaining({ type: 'OPT', udpPayloadSize: 1232, flags }),
-    ]);
-  });
+      expect(getLastQuery().additionals).toEqual([
+        expect.objectContaining({ type: 'OPT', udpPayloadSize: 1232, flags }),
+      ]);
+    },
+  );
 
   it('sends a plain-DNS query without the OPT record', async () => {
-    server.respond = bareFormerrThenAnswer;
+    server.respond = respondBareFormerrThenAnswer;
 
     await sendUdpRequest({ plainDns: true });
 
-    expect(lastQuery().additionals).toEqual([]);
+    expect(getLastQuery().additionals).toEqual([]);
   });
 
   it.each([
@@ -96,7 +103,7 @@ describe('AuthoritativeResolver UDP transport', () => {
   ])(
     'takes a question-less FORMERR only as the answer to an EDNS query that gets the plain retry (%o)',
     async (request, rcode) => {
-      server.respond = bareFormerrThenAnswer;
+      server.respond = respondBareFormerrThenAnswer;
 
       await expect(sendUdpRequest(request)).resolves.toMatchObject({ rcode });
     },

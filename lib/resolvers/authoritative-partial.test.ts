@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthoritativeResolver } from './authoritative';
 import type { RecordType } from './base';
 
-const reply = (
+const buildReply = (
   name: string,
   type: RecordType,
   answers: Answer[] = [],
@@ -22,15 +22,17 @@ const reply = (
     rcode,
     flag_aa: true,
   }) as unknown as DecodedPacket;
-const address = (name: string, data = '203.0.113.10'): Answer => ({
+
+const buildAddress = (name: string, data = '203.0.113.10'): Answer => ({
   name,
   type: 'A',
   ttl: 300,
   data,
 });
+
 // evlog JSON-stringifies events in production, so only what survives a JSON
 // round-trip reaches the log.
-const loggedFailures = (spy: { mock: { calls: unknown[][] } }) =>
+const getLoggedFailures = (spy: { mock: { calls: unknown[][] } }) =>
   spy.mock.calls
     .map(([event]) => JSON.parse(JSON.stringify(event)))
     .filter((event) => event.message === 'record_type_lookup_failed');
@@ -40,32 +42,40 @@ describe('AuthoritativeResolver partial results', () => {
     vi.restoreAllMocks();
   });
 
-  it('preserves A records and explicitly marks a refused PTR lookup as failed', async () => {
+  it('keeps the A records and fails only the refused PTR lookup: retryable, logged as a warning', async () => {
     const logWarn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     const logError = vi.spyOn(log, 'error').mockImplementation(() => {});
+
     const resolver = new AuthoritativeResolver({
       rootServers: async () => ['192.0.2.1'],
       udpTransport: async ({ domain, recordType }) =>
         recordType === 'A'
-          ? reply(domain, recordType, [address(domain)])
-          : reply(domain, recordType, [], 'REFUSED'),
+          ? buildReply(domain, recordType, [buildAddress(domain)])
+          : buildReply(domain, recordType, [], 'REFUSED'),
     });
+
     const result = await resolver.resolveRecordTypes('example.com', [
       'A',
       'PTR',
     ]);
+
     expect(result.A.records[0].data).toBe('203.0.113.10');
     expect(result.A.error).toBeUndefined();
+
     expect(result.PTR).toMatchObject({
       records: [],
       error: { retryable: true },
     });
+
     expect(result.PTR.error?.title).toBeTruthy();
+
     expect(JSON.parse(JSON.stringify(result)).PTR.error).toEqual(
       result.PTR.error,
     );
-    expect(loggedFailures(logError)).toEqual([]);
-    expect(loggedFailures(logWarn)).toEqual([
+
+    expect(getLoggedFailures(logError)).toEqual([]);
+
+    expect(getLoggedFailures(logWarn)).toEqual([
       expect.objectContaining({
         domain: 'example.com',
         recordType: 'PTR',
