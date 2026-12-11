@@ -23,7 +23,9 @@ export const CopyButton: FC<CopyButton> = ({ value }) => {
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timeout.current), []);
+
   const wasCopied = copiedValue === value;
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
@@ -31,6 +33,7 @@ export const CopyButton: FC<CopyButton> = ({ value }) => {
       toast.error('Could not copy to clipboard');
       return;
     }
+
     setCopiedValue(value);
     clearTimeout(timeout.current);
     timeout.current = setTimeout(() => setCopiedValue(null), 2000);

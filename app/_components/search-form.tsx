@@ -44,6 +44,7 @@ const SEARCH_SUGGESTIONS_DEBOUNCE_MS = 500;
 
 const useSuggestions = (domain: string, enabled: boolean) => {
   const normalizedDomain = normalizeDomain(domain);
+
   const debouncedDomain = useDebounce(
     normalizedDomain,
     SEARCH_SUGGESTIONS_DEBOUNCE_MS,
@@ -54,6 +55,7 @@ const useSuggestions = (domain: string, enabled: boolean) => {
   );
 
   if (normalizedDomain) return suggestions;
+
   return [SUGGESTION_OWN_IP, ...EXAMPLE_DOMAINS] as const;
 };
 
@@ -95,6 +97,7 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
 
   if (initialValue !== previousRouteDomain) {
     setPreviousRouteDomain(initialValue);
+
     if (initialValue) {
       setDomain(initialValue);
     }
@@ -102,13 +105,17 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
 
   const [state, setState] = useState<FormStates>(FormStates.Initial);
   const [suggestionsVisible, setSuggestionsVisible] = useState(false);
+
   const [ipDialog, setIpDialog] = useState<
     { type: 'own' } | { type: 'lookup'; ip: string } | null
   >(null);
+
   const detectPreview =
     suggestionsVisible && !domain.trim() && state !== FormStates.Submitting;
+
   const ipv4 = useUserIp(4, detectPreview);
   const ipv6 = useUserIp(6, detectPreview);
+
   const preview = [ipv4.data, ipv6.data]
     .filter((ip): ip is string => Boolean(ip))
     .map(anonymizeIp)
@@ -116,6 +123,7 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
 
   const [measureRef, { width: inputWidth }] = useMeasure<HTMLFormElement>();
   const inputRef = useRef<HTMLInputElement>(null);
+
   useHotkeys(
     isAppleDevice() ? 'meta+k' : 'ctrl+k',
     () => {
@@ -138,15 +146,18 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
         : undefined);
 
     let target = `/lookup/${domain}`;
+
     if (subpage) {
       target += `/${subpage}`;
     }
 
     if (pathname === target) {
       router.refresh();
+
       setTimeout(() => {
         setState(FormStates.Initial);
       }, 150);
+
       return;
     }
 
@@ -156,6 +167,7 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+
     const domain =
       new FormData(event.currentTarget as HTMLFormElement)
         .get('domain')
@@ -171,9 +183,11 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
       case 'domain':
         setState(FormStates.Initial);
         redirectUser(parsed.value);
+
         reportEvent('Search Form: Submit', {
           domain: parsed.value,
         });
+
         return;
       case 'invalid':
         setState(FormStates.Invalid);
@@ -185,11 +199,14 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
     domain,
     suggestionsVisible && state !== FormStates.Submitting,
   );
+
   const [selectedSuggestion, setSelectedSuggestion] = useState<number | null>(
     null,
   );
+
   const suggestionsId = useId();
   const suggestionsOpen = suggestionsVisible && Boolean(suggestions?.length);
+
   const activeSuggestion =
     suggestionsOpen && selectedSuggestion !== null
       ? suggestions?.[selectedSuggestion]
@@ -234,7 +251,7 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
   const handleSuggestionMouseDown: MouseEventHandler<HTMLDivElement> = (
     event,
   ) => {
-    // Keep the input focused so blur does not remove the option before click fires
+    // Keep the input focused: blur can remove the option before click fires.
     event.preventDefault();
   };
 
@@ -243,27 +260,35 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
       if (event.currentTarget.value !== '') {
         setSuggestionsVisible(true);
       }
+
       return;
     }
 
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
+
         setSelectedSuggestion((prev) => {
           if (prev === null) return 0;
           if (prev >= suggestions.length - 1) return null;
+
           return prev + 1;
         });
+
         break;
       case 'ArrowUp':
         event.preventDefault();
+
         setSelectedSuggestion((prev) => {
           if (prev === null || prev >= suggestions.length) {
             return suggestions.length - 1;
           }
+
           if (prev === 0) return null;
+
           return prev - 1;
         });
+
         break;
       case 'ArrowLeft':
       case 'ArrowRight':
@@ -271,25 +296,30 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
           event.preventDefault();
           setSelectedSuggestion(null);
         }
+
         break;
       case 'Enter':
         if (activeSuggestion !== undefined) {
           event.preventDefault();
           handleSelectSuggestion(activeSuggestion);
         }
+
         break;
       case 'Escape':
         setSuggestionsVisible(false);
+
         if (selectedSuggestion !== null) {
           setSelectedSuggestion(null);
         }
+
         break;
     }
   };
 
   const handleFocus = () => {
-    // Skip the first render to avoid suggestions showing up on initial load without user interaction
+    // Suggestions must not show on initial load without user interaction.
     if (isFirstRender.current) return;
+
     setSuggestionsVisible(true);
   };
 
@@ -304,7 +334,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
     <>
       <form ref={measureRef} className="relative" onSubmit={handleSubmit}>
         {initialValue && domain === initialValue ? (
-          // oxlint-disable-next-line nextjs/no-img-element -- Google serves a 64px favicon.
+          /* oxlint-disable-next-line nextjs/no-img-element --
+             Google serves a 64px favicon. */
           <img
             className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2"
             src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(initialValue)}`}
@@ -351,7 +382,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
             }, 100);
           }}
           disabled={state === FormStates.Submitting}
-          // oxlint-disable-next-line jsx-a11y/no-autofocus -- Enabled only on pages where search is the primary action.
+          /* oxlint-disable-next-line jsx-a11y/no-autofocus -- Enabled only on
+             pages where search is the primary action. */
           autoFocus={props.autofocus}
         />
 
@@ -377,16 +409,20 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
           <Card className="absolute top-full left-0 z-10 h-min max-w-full p-1">
             <div
               id={suggestionsId}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Native suggestions cannot render the icons and IP preview.
+              /* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role --
+                 Native suggestions cannot render the icons and IP preview. */
               role="listbox"
               aria-label="Search suggestions"
             >
               {suggestions?.map((value, index) => (
-                // oxlint-disable-next-line jsx-a11y/click-events-have-key-events -- Arrow keys and Enter are handled by the focused combobox.
+                /* oxlint-disable-next-line
+                   jsx-a11y/click-events-have-key-events -- Arrow keys and
+                   Enter are handled by the focused combobox. */
                 <div
                   key={value.toString()}
                   id={`${suggestionsId}-${index}`}
-                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- A native option cannot render this rich suggestion.
+                  /* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role --
+                     A native option cannot render this rich suggestion. */
                   role="option"
                   tabIndex={-1}
                   aria-selected={selectedSuggestion === index}
@@ -410,7 +446,8 @@ export const SearchForm: FC<SearchFormProps> = (props) => {
                     </>
                   ) : (
                     <>
-                      {/* oxlint-disable-next-line nextjs/no-img-element -- Google serves a 64px favicon. */}
+                      {/* oxlint-disable-next-line nextjs/no-img-element --
+                          Google serves a 64px favicon. */}
                       <img
                         className="mr-2 inline-block size-4"
                         src={`https://www.google.com/s2/favicons?sz=64&domain_url=${encodeURIComponent(value)}`}

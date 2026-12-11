@@ -8,6 +8,7 @@ it('focuses the dialog itself on open instead of its first control', async () =>
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
+
   await act(async () =>
     root.render(
       <ResponsiveDialog
@@ -20,7 +21,9 @@ it('focuses the dialog itself on open instead of its first control', async () =>
       </ResponsiveDialog>,
     ),
   );
+
   expect(document.activeElement?.getAttribute('role')).toBe('dialog');
+
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();

@@ -44,14 +44,17 @@ export const SortableTable = <T extends Record<keyof T, SortableValue>>({
   defaultSortDirection,
 }: SortableTableProps<T>) => {
   const [sort, setSort] = useState<keyof T>(defaultSort);
+
   const [sortDirection, setSortDirection] =
     useState<SortDirection>(defaultSortDirection);
 
   const sortedData = data.toSorted((a, b) => {
     const left = a[sort] ?? 0;
     const right = b[sort] ?? 0;
+
     if (left > right) return sortDirection === 'asc' ? 1 : -1;
     if (left < right) return sortDirection === 'asc' ? -1 : 1;
+
     return 0;
   });
 

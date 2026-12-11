@@ -28,6 +28,7 @@ export const BookmarkletLink: FC = () => {
         tab.focus();
       })();
     `;
+
     const minifiedScript = rawScript
       .split('\n')
       .map((line) => line.trim())
@@ -64,7 +65,9 @@ export const BookmarkletLink: FC = () => {
               className="bg-background hover:bg-muted/50 inline-flex cursor-grab items-center gap-2 rounded-md border px-3 py-2 text-sm font-medium transition-colors active:cursor-grabbing"
               draggable
             >
-              {/* oxlint-disable-next-line jsx-a11y/anchor-is-valid -- The ref sets the draggable bookmark URL from the browser origin. */}
+              {/* oxlint-disable-next-line jsx-a11y/anchor-is-valid --
+                  The ref sets the draggable bookmark URL from the browser
+                  origin. */}
               <a ref={applyScript}>
                 <BookmarkIcon className="size-3" />
                 Inspect Domain

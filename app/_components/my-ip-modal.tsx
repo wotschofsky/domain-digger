@@ -53,9 +53,10 @@ const AddressTabs: FC<Results> = ({ ipv4, ipv6 }) => (
 );
 
 const SelectedResults: FC<Results> = ({ ipv4, ipv6 }) => {
-  // Mount once the first address arrives. Late results never change the selection.
+  // Mount once the first address arrives; late ones never change the selection.
   const [version, setVersion] = useState<IpVersion>(() => (ipv4.data ? 4 : 6));
   const { reportEvent } = useAnalytics();
+
   return (
     <Tabs
       value={String(version)}
@@ -86,6 +87,7 @@ const SelectedResults: FC<Results> = ({ ipv4, ipv6 }) => {
 const MyIpBody: FC = () => {
   const ipv4 = useUserIp(4, true);
   const ipv6 = useUserIp(6, true);
+
   return (
     <>
       {ipv4.data || ipv6.data ? (
@@ -124,6 +126,7 @@ type IpRetryNoticeProps = {
 
 const IpRetryNotice: FC<IpRetryNoticeProps> = ({ version, result }) => {
   if (result.data || !result.error || result.isValidating) return null;
+
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400">
       <output>IPv{version} not detected.</output>
