@@ -21,18 +21,22 @@ export const getGlobalLookupResults = async (
   resolverFactory: (regionCode: string) => DnsResolver,
 ) => {
   const regions = Object.entries(REGIONS);
+
   const settled = await Promise.allSettled(
     regions.map(([code]) =>
       resolverFactory(code).resolveRecordTypes(domain, DISPLAYED_RECORD_TYPES),
     ),
   );
+
   const failures = settled.filter(
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   );
+
   if (failures.length === settled.length) throw failures[0].reason;
 
   return regions.map(([code, data], index) => {
     const result = settled[index];
+
     if (result.status === 'rejected') {
       log[result.reason instanceof UserFacingError ? 'warn' : 'error']({
         message: 'map_region_lookup_failed',
@@ -40,19 +44,22 @@ export const getGlobalLookupResults = async (
         region: code,
         error: serializeError(result.reason),
       });
+
       return { ...data, code, results: FAILED_RESULTS };
     }
-    const records = (type: (typeof DISPLAYED_RECORD_TYPES)[number]) =>
+
+    const getRecords = (type: (typeof DISPLAYED_RECORD_TYPES)[number]) =>
       result.value[type].error
         ? null
         : result.value[type].records.map((r) => r.data);
+
     return {
       ...data,
       code,
       results: {
-        A: records('A'),
-        AAAA: records('AAAA'),
-        CNAME: records('CNAME'),
+        A: getRecords('A'),
+        AAAA: getRecords('AAAA'),
+        CNAME: getRecords('CNAME'),
       },
     };
   });

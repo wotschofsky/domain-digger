@@ -30,17 +30,20 @@ const resolverFactory = vi.fn().mockImplementation(() => ({
 }));
 
 describe('getGlobalLookupResults', () => {
-  it('should resolve DNS records for all regions and format results', async () => {
+  it("resolves A, AAAA and CNAME and returns every region's data with the resolved records", async () => {
     const results = await getGlobalLookupResults(
       'example.com',
       resolverFactory,
     );
+
     expect(resolverFactory).toHaveBeenCalledTimes(2);
+
     expect(mockResolveRecordTypes).toHaveBeenCalledWith('example.com', [
       'A',
       'AAAA',
       'CNAME',
     ]);
+
     expect(results).toEqual([
       {
         code: 'fra',
@@ -85,6 +88,7 @@ class RegionResolver extends DnsResolver {
         description: 'SERVFAIL',
       });
     }
+
     return {
       records: [{ name: domain, type, TTL: 300, data: `${type} data` }],
       trace: [],
@@ -99,10 +103,12 @@ describe('getGlobalLookupResults with failures', () => {
     const results = await getGlobalLookupResults('example.com', (code) =>
       code === 'fra' ? new RegionResolver(['A']) : new RegionResolver(),
     );
+
     expect(results.map((region) => region.results)).toEqual([
       { A: null, AAAA: ['AAAA data'], CNAME: ['CNAME data'] },
       { A: ['A data'], AAAA: ['AAAA data'], CNAME: ['CNAME data'] },
     ]);
+
     expect(getHasDifferences(results.map((region) => region.results))).toBe(
       false,
     );
@@ -114,10 +120,12 @@ describe('getGlobalLookupResults with failures', () => {
         ? new RegionResolver(['A', 'AAAA', 'CNAME'])
         : new RegionResolver(),
     );
+
     expect(results.map((region) => region.results)).toEqual([
       { A: null, AAAA: null, CNAME: null },
       { A: ['A data'], AAAA: ['AAAA data'], CNAME: ['CNAME data'] },
     ]);
+
     expect(getHasDifferences(results.map((region) => region.results))).toBe(
       false,
     );
@@ -134,19 +142,21 @@ describe('getGlobalLookupResults with failures', () => {
 });
 
 describe('getHasDifferences', () => {
-  it('should detect differences between DNS record sets', () => {
+  it('reports a difference when one region answers differently', () => {
     const markers = [
       { A: ['1.2.3.4'], AAAA: ['2001:db8::1'], CNAME: ['alias.example.com'] },
       { A: ['1.2.3.5'], AAAA: ['2001:db8::1'], CNAME: ['alias.example.com'] },
     ];
+
     expect(getHasDifferences(markers)).toBe(true);
   });
 
-  it('should detect no differences when all record sets are identical', () => {
+  it('reports no difference when every region answers the same', () => {
     const markers = [
       { A: ['1.2.3.4'], AAAA: ['2001:db8::1'], CNAME: ['alias.example.com'] },
       { A: ['1.2.3.4'], AAAA: ['2001:db8::1'], CNAME: ['alias.example.com'] },
     ];
+
     expect(getHasDifferences(markers)).toBe(false);
   });
 });

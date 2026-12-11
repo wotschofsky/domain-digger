@@ -7,7 +7,7 @@ export type IpVersion = 4 | 6;
 
 export type IpProvider = 'icanhazip' | 'ident.me';
 
-export const ipEndpoint = (version: IpVersion, provider: IpProvider) =>
+export const IP_ENDPOINT = (version: IpVersion, provider: IpProvider) =>
   provider === 'icanhazip'
     ? `https://ipv${version}.icanhazip.com/`
     : `https://${version}.ident.me/`;
@@ -17,6 +17,7 @@ export const fetchUserIp = async (
   provider: IpProvider = 'icanhazip',
 ): Promise<string> => {
   const controller = new AbortController();
+
   const timeout = setTimeout(
     () =>
       controller.abort(
@@ -27,15 +28,18 @@ export const fetchUserIp = async (
 
   try {
     // This must run in the visitor's browser, never through a server proxy.
-    const response = await fetch(ipEndpoint(version, provider), {
+    const response = await fetch(IP_ENDPOINT(version, provider), {
       signal: controller.signal,
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
     });
+
     if (!response.ok) throw new Error('IP detection failed');
+
     const ip = (await response.text()).trim();
     if (!isIP(ip, version)) throw new Error('Invalid IP response');
+
     return ip;
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason;
@@ -69,12 +73,15 @@ export const useUserIp = (
 ): IpDetection => {
   const { reportEvent } = useAnalytics();
   const key = `user-ip:${version}`;
+
   const cached = useSWRImmutable<DetectionResult>(key, {
     revalidateOnMount: false,
     isPaused: () => true,
   });
+
   const detect = async (provider: IpProvider): Promise<DetectionResult> => {
     let result: DetectionResult;
+
     try {
       result = {
         status: 'detected',
@@ -86,31 +93,38 @@ export const useUserIp = (
         cause instanceof Error
           ? cause
           : new Error('IP detection failed', { cause });
+
       result = {
         status: error.name === 'TimeoutError' ? 'timeout' : 'error',
         provider,
         error,
       };
     }
+
     reportEvent('My IP: Detection', {
       version,
       provider,
       result: result.status,
     });
+
     return result;
   };
+
   const request = useSWRImmutable(
     enabled ? key : null,
     () => detect('icanhazip'),
     { shouldRetryOnError: false },
   );
+
   const result = request.data ?? cached.data;
+
   const retry = async (provider: IpProvider) => {
     await cached.mutate(detect(provider), {
       optimisticData: { status: 'checking', provider },
       revalidate: false,
     });
   };
+
   return {
     data: result?.status === 'detected' ? result.ip : undefined,
     error:
