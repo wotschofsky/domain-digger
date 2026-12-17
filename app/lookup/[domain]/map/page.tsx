@@ -1,19 +1,12 @@
-import { log } from 'evlog';
-import {
-  CheckCircleIcon,
-  InfoIcon,
-  ShieldAlertIcon,
-  TriangleAlertIcon,
-} from 'lucide-react';
+import { CheckCircleIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react';
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import type { FC } from 'react';
 
-import { isUserBot } from '@/lib/api';
 import { getGlobalLookupResults, getHasDifferences } from '@/lib/map';
 import { getPageMetadata } from '@/lib/page-metadata';
 import { InternalDoHResolver } from '@/lib/resolvers/internal';
 
+import { getBotAlert } from '../_components/bot-alert';
 import { IconAlert } from '../_components/icon-alert';
 import { ResultsGlobe } from './_components/results-globe';
 
@@ -37,25 +30,8 @@ export const generateMetadata = async ({
 const MapResultsPage: FC<MapResultsPageProps> = async ({ params }) => {
   const { domain } = await params;
 
-  const headersList = await headers();
-  const { isBot, userAgent } = isUserBot(headersList);
-
-  if (isBot) {
-    log.info({ message: 'bot_blocked', userAgent, domain });
-
-    return (
-      <IconAlert
-        className="mx-auto mt-24"
-        icon={ShieldAlertIcon}
-        title="Bot or crawler detected!"
-      >
-        To protect our infrastructure, this page is not available for bots or
-        crawlers.
-        <br />
-        But don&apos;t be sad, there&apos;s nothing to crawl here anyway.
-      </IconAlert>
-    );
-  }
+  const botAlert = await getBotAlert(domain);
+  if (botAlert) return botAlert;
 
   const lookupResults = await getGlobalLookupResults(
     domain,
