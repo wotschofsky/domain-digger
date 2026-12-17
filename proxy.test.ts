@@ -18,6 +18,7 @@ describe('lookup proxy', () => {
     ['/lookup/example%252Ecom', {}],
     ['/lookup/example.com%09', {}],
     ['/lookup/xn--a.com', {}],
+    ['/lookup/xn--a.xn--bcher-kva.de', {}],
     ['/lookup/%FF', {}],
     ['/lookup/example.com..', {}],
   ] as const)('rewrites %s outside the lookup tree', async (path, headers) => {
@@ -33,6 +34,7 @@ describe('lookup proxy', () => {
   it.each([
     'com',
     'xn--fiqs8s',
+    '*.xn--bcher-kva.de.',
     '*.example.com',
     '_dmarc.example.com.',
     'example%2Ecom',

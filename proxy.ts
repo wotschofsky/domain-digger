@@ -1,4 +1,4 @@
-import { domainToASCII } from 'node:url';
+import { domainToASCII, domainToUnicode } from 'node:url';
 
 import { evlogMiddleware } from 'evlog/next';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -19,6 +19,14 @@ const lookupDomain = (segment: string) => {
   }
 };
 
+// Some Node versions leave invalid Punycode unchanged instead of rejecting it.
+const hasInvalidPunycode = (domain: string) =>
+  domain.split('.').some((label) => {
+    if (!label.startsWith('xn--')) return false;
+    const decoded = domainToUnicode(label);
+    return !decoded || decoded === label;
+  });
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // A rewrite through a different loopback hostname can re-enter the proxy.
@@ -30,7 +38,7 @@ export async function proxy(request: NextRequest) {
     const ascii = domain && domainToASCII(domain);
 
     // Reject before the lookup starts and streaming commits a 200.
-    if (!ascii || !isValidDomain(ascii)) {
+    if (!ascii || !isValidDomain(ascii) || hasInvalidPunycode(ascii)) {
       return NextResponse.rewrite(
         new URL('/lookup/invalid-domain', request.url),
         {
