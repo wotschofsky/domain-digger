@@ -1,12 +1,50 @@
+import { toASCII } from 'node:punycode';
+
 import { evlogMiddleware } from 'evlog/next';
 import { type NextRequest, NextResponse } from 'next/server';
 
 import { parseSearchInput } from './lib/search-parser';
+import { isValidDomain } from './lib/utils';
 
 const addEvlogHeaders = evlogMiddleware();
 
+const lookupDomain = (segment: string) => {
+  try {
+    const domain = decodeURIComponent(segment);
+    if (domain.length > 253) return null;
+    return domain.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname !== '/') {
+  const { pathname } = request.nextUrl;
+  if (pathname.startsWith('/lookup/')) {
+    const [, , segment, ...tabs] = pathname.split('/');
+    const domain = lookupDomain(segment);
+    const ascii = domain && toASCII(domain);
+
+    // Reject before the lookup starts and streaming commits a 200.
+    if (!ascii || !isValidDomain(ascii)) {
+      return NextResponse.rewrite(
+        new URL('/lookup/invalid-domain', request.url),
+        {
+          status: 404,
+        },
+      );
+    }
+
+    if (domain !== ascii) {
+      const url = request.nextUrl.clone();
+      url.pathname = ['/lookup', ascii, ...tabs].join('/');
+      return NextResponse.redirect(url);
+    }
+
+    return NextResponse.next();
+  }
+
+  if (pathname !== '/') {
     return addEvlogHeaders(request);
   }
 
@@ -32,6 +70,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/api/:path*',
+    '/lookup/:domain/:path*',
     {
       source: '/',
       has: [{ type: 'query', key: 'q' }],
