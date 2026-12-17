@@ -47,8 +47,6 @@ export const insertRows = async ({
   );
 
   if (!response.ok) {
-    const errorBody = await response.text();
-
     throw new UserFacingError(
       {
         title: 'BigQuery is unavailable',
@@ -58,14 +56,23 @@ export const insertRows = async ({
       },
       {
         cause: new Error(
-          `Failed to insert data into BigQuery: ${response.status} ${errorBody}`,
+          `Failed to insert data into BigQuery: ${response.status}`,
         ),
       },
+    );
+  }
+
+  // BigQuery can echo private row values in error messages.
+  const { insertErrors }: { insertErrors?: unknown[] } = await response.json();
+  if (insertErrors?.length) {
+    throw new Error(
+      `BigQuery insert failed for ${insertErrors.length} of ${rows.length} rows`,
     );
   }
 };
 
 type BigQueryResult = {
+  jobComplete: boolean;
   schema: { fields: { name: string }[] };
   rows?: { f: { v: unknown }[] }[];
 };
@@ -132,7 +139,15 @@ export const query = async <T extends Record<string, unknown>>({
     );
   }
 
-  const { schema, rows }: BigQueryResult = await response.json();
+  const { jobComplete, schema, rows }: BigQueryResult = await response.json();
+
+  if (!jobComplete) {
+    throw new UserFacingError({
+      title: 'BigQuery is still running the query',
+      description: 'The results are not ready yet. Please try again shortly.',
+      retryable: true,
+    });
+  }
 
   if (!rows) {
     return [];
