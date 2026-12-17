@@ -50,9 +50,11 @@ describe('BigQuery inserts', () => {
         message: 'bigquery_insert_failed',
         error: expect.any(Error),
       });
-      expect(
-        inspect(vi.mocked(log.error).mock.calls, { depth: null }),
-      ).not.toMatch(/private\.example|192\.0\.2\.1/);
+      const logged = inspect(vi.mocked(log.error).mock.calls, { depth: null });
+      expect(logged).not.toMatch(/private\.example|192\.0\.2\.1/);
+      if (!response.ok) {
+        expect(logged).toContain('Failed to insert data into BigQuery: 400');
+      }
     },
   );
 
