@@ -1,5 +1,6 @@
 import { log } from 'evlog';
 import { cacheLife } from 'next/cache';
+import { connection } from 'next/server';
 
 import { env } from '@/env';
 
@@ -45,10 +46,6 @@ const buildSponsorUrl = (baseUrl: string) => {
 };
 
 const fetchGitHubSponsors = async () => {
-  if (!env.GITHUB_TOKEN) {
-    return [];
-  }
-
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
     signal: AbortSignal.timeout(5000),
@@ -121,17 +118,31 @@ const fetchGitHubSponsors = async () => {
   return sponsors;
 };
 
-export const getAllSponsors = async (): Promise<Sponsor[]> => {
+const withReferral = (sponsor: Sponsor) => ({
+  ...sponsor,
+  url: buildSponsorUrl(sponsor.url),
+});
+
+export const manualSponsors = (env.SPONSORS ?? []).map(withReferral);
+
+const getCachedGitHubSponsors = async () => {
   'use cache';
-  cacheLife({ revalidate: 60 * 60 * 24 });
-
-  const githubSponsors = await fetchGitHubSponsors().catch(() => {
+  try {
+    const sponsors = await fetchGitHubSponsors();
+    cacheLife({ revalidate: 60 * 60 * 24 });
+    return sponsors;
+  } catch {
     log.warn({ message: 'github_sponsors_failed' });
+    cacheLife({ revalidate: 5 * 60 });
     return [];
-  });
+  }
+};
 
-  return [...(env.SPONSORS ?? []), ...githubSponsors].map((sponsor) => ({
-    ...sponsor,
-    url: buildSponsorUrl(sponsor.url),
-  }));
+export const getAllSponsors = async (): Promise<Sponsor[]> => {
+  if (!env.GITHUB_TOKEN) return manualSponsors;
+
+  // Keep the first cache fill out of landing page prerendering.
+  await connection();
+  const githubSponsors = await getCachedGitHubSponsors();
+  return [...manualSponsors, ...githubSponsors.map(withReferral)];
 };

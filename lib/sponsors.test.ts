@@ -1,4 +1,5 @@
 import { cacheLife } from 'next/cache';
+import { connection } from 'next/server';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { getAllSponsors } from './sponsors';
@@ -19,11 +20,13 @@ vi.mock('@/env', () => ({
     SPONSORS: [manual],
   },
 }));
+vi.mock('next/server', () => ({ connection: vi.fn() }));
 vi.mock('next/cache', () => ({ cacheLife: vi.fn() }));
 vi.mock('evlog', () => ({ log: { warn: vi.fn() } }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 it('configures exact manual logos and HTTPS GitHub avatars without fetching', async () => {
@@ -40,6 +43,19 @@ it('configures exact manual logos and HTTPS GitHub avatars without fetching', as
   });
 });
 
+it('waits for a request before contacting GitHub', async () => {
+  const request = Promise.withResolvers<void>();
+  vi.mocked(connection).mockReturnValueOnce(request.promise);
+  const fetch = vi.fn(async () => new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', fetch);
+
+  const sponsors = getAllSponsors();
+  expect(fetch).not.toHaveBeenCalled();
+  request.resolve();
+  await sponsors;
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it.each([
   [
     'network failure',
@@ -53,6 +69,7 @@ it.each([
 ])('keeps manual sponsors on %s', async (_, fetch) => {
   vi.stubGlobal('fetch', fetch);
   expect(await getAllSponsors()).toEqual([manual]);
+  expect(cacheLife).toHaveBeenCalledWith({ revalidate: 300 });
 });
 
 it('refreshes daily and adds only featured GitHub sponsors', async () => {

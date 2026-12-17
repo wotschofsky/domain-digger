@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { type FC, type HTMLAttributes } from 'react';
+import { type FC, Suspense } from 'react';
 
 import {
   Dialog,
@@ -9,30 +9,27 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 
-import { getAllSponsors } from '@/lib/sponsors';
-import { cn } from '@/lib/utils';
+import { getAllSponsors, manualSponsors, type Sponsor } from '@/lib/sponsors';
 
-type SponsorsSectionProps = HTMLAttributes<HTMLElement>;
+export const SponsorsSection = () => (
+  <Suspense fallback={<SponsorList sponsors={manualSponsors} />}>
+    <RequestSponsors />
+  </Suspense>
+);
 
-export const SponsorsSection: FC<SponsorsSectionProps> = async ({
-  className,
-  ...props
-}) => {
-  const allSponsors = await getAllSponsors();
+const RequestSponsors = async () => (
+  <SponsorList sponsors={await getAllSponsors()} />
+);
 
-  if (!allSponsors.length) {
-    return null;
-  }
+const SponsorList: FC<{ sponsors: Sponsor[] }> = ({ sponsors }) => {
+  if (!sponsors.length) return null;
 
   return (
-    <section
-      className={cn(className, 'flex flex-col items-center gap-4')}
-      {...props}
-    >
+    <section className="flex flex-col items-center gap-4">
       <h2 className="text-center font-semibold">Sponsored by</h2>
 
       <div className="mb-2 flex items-center justify-center gap-4">
-        {allSponsors.map((sponsor) => (
+        {sponsors.map((sponsor) => (
           <a key={sponsor.id} href={sponsor.url} target="_blank">
             <Image
               width={48}
