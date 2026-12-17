@@ -3,6 +3,10 @@
 # run it under WSL.
 set -euo pipefail
 
+if [ "${SKIP_SUBFINDER_INSTALL:-}" = "1" ]; then
+  exit 0
+fi
+
 VERSION='2.17.0'
 
 log() { echo "[install-subfinder] $*"; }
@@ -19,7 +23,7 @@ case "$(uname -s)_$(uname -m)" in
   Darwin_x86_64) ASSET='macOS_amd64';  SHA='75bf5990b409c6fd1116c81cd64fbdfd2cfd5bfb1f43542035b42344cb9fdffa' ;;
   Darwin_arm64)  ASSET='macOS_arm64';  SHA='012d6ff91ef932ac6d1a321fb5735cf1412168d163e6adbc6cbe5fc42fe03c3b' ;;
   *)
-    log "Unsupported platform $(uname -s)/$(uname -m) — skipping (Unix only; set SUBFINDER_BIN to use a system install)"
+    log "Unsupported platform $(uname -s)/$(uname -m) — skipping"
     exit 0
     ;;
 esac
