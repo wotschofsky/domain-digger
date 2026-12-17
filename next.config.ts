@@ -1,8 +1,8 @@
 import type { NextConfig } from 'next';
 
-import { getSponsorImageRemotePatterns } from './lib/sponsors';
+import { env } from './env';
 
-const getNextConfig = async (): Promise<NextConfig> => ({
+const nextConfig: NextConfig = {
   cacheComponents: true,
   env: {
     // A stale browser bundle reports its own deployment, not the one ingesting
@@ -27,7 +27,13 @@ const getNextConfig = async (): Promise<NextConfig> => ({
         hostname: 'static.wsky.dev',
         pathname: '/branding/**',
       },
-      ...(await getSponsorImageRemotePatterns()),
+      {
+        protocol: 'https',
+        hostname: 'avatars.githubusercontent.com',
+        port: '',
+        pathname: '/**',
+      },
+      ...(env.SPONSORS ?? []).map(({ logoUrl }) => new URL(logoUrl)),
     ],
     formats: ['image/avif', 'image/webp'],
   },
@@ -70,6 +76,6 @@ const getNextConfig = async (): Promise<NextConfig> => ({
     // class and would match routes such as /lookup/d/subdomains.
     '/lookup/\\[domain\\]/subdomains': ['./bin/subfinder'],
   },
-});
+};
 
-export default getNextConfig;
+export default nextConfig;

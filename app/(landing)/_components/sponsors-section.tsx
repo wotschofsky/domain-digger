@@ -1,4 +1,3 @@
-import { cacheLife } from 'next/cache';
 import Image from 'next/image';
 import { type FC, type HTMLAttributes } from 'react';
 
@@ -13,23 +12,13 @@ import {
 import { getAllSponsors } from '@/lib/sponsors';
 import { cn } from '@/lib/utils';
 
-// getAllSponsors also runs from next.config.ts, outside any request, where
-// cacheLife() would throw, so the cache boundary lives here instead.
-const getCachedSponsors = async () => {
-  'use cache';
-  // Daily; expire stays at the default (never), not the days profile's 1 week
-  cacheLife({ revalidate: 60 * 60 * 24 });
-
-  return getAllSponsors();
-};
-
 type SponsorsSectionProps = HTMLAttributes<HTMLElement>;
 
 export const SponsorsSection: FC<SponsorsSectionProps> = async ({
   className,
   ...props
 }) => {
-  const allSponsors = await getCachedSponsors();
+  const allSponsors = await getAllSponsors();
 
   if (!allSponsors.length) {
     return null;

@@ -1,4 +1,7 @@
-import { env } from '../env';
+import { log } from 'evlog';
+import { cacheLife } from 'next/cache';
+
+import { env } from '@/env';
 
 export const GITHUB_SPONSOR_USERNAME = 'wotschofsky';
 
@@ -10,13 +13,14 @@ export type Sponsor = {
 };
 
 type SponsorsQueryResponse = {
+  errors?: unknown;
   data: {
     user: {
       sponsorshipsAsMaintainer: {
         nodes: {
           sponsorEntity: {
             login: string;
-            name: string;
+            name: string | null;
             url: string;
             avatarUrl: string;
             websiteUrl: string | null;
@@ -47,6 +51,7 @@ const fetchGitHubSponsors = async () => {
 
   const response = await fetch('https://api.github.com/graphql', {
     method: 'POST',
+    signal: AbortSignal.timeout(5000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${env.GITHUB_TOKEN}`,
@@ -88,65 +93,45 @@ const fetchGitHubSponsors = async () => {
   });
 
   if (!response.ok) {
-    const body = await response.text();
-
-    throw new Error(
-      `Failed to fetch GitHub sponsors: ${response.status} ${response.statusText}\n${body}`,
-    );
+    throw new Error(`GitHub sponsors request failed (${response.status})`);
   }
 
-  const body = (await response.json()) as SponsorsQueryResponse;
+  const body: SponsorsQueryResponse = await response.json();
+  if (body.errors) {
+    throw new Error('GitHub sponsors query failed');
+  }
 
-  const sponsors = body.data.user.sponsorshipsAsMaintainer.nodes.map((node) => {
-    if (!node.tier) {
-      throw new Error(
-        'Failed to fetch GitHub sponsors; access token might lack sufficient permissions',
-      );
-    }
+  const tiers = env.GITHUB_SPONSORS_FEATURED_TIERS;
+  const sponsors: Sponsor[] = [];
+  const { nodes } = body.data.user.sponsorshipsAsMaintainer;
+  for (const { sponsorEntity, tier } of nodes) {
+    if (!tier || (tiers && !tiers.includes(tier.id))) continue;
 
-    return {
-      login: node.sponsorEntity.login,
-      name: node.sponsorEntity.name,
-      url: node.sponsorEntity.url,
-      avatarUrl: node.sponsorEntity.avatarUrl,
-      websiteUrl: node.sponsorEntity.websiteUrl,
-      tierId: node.tier.id,
-    };
-  });
+    const logoUrl = sponsorEntity?.avatarUrl;
+    if (!logoUrl?.startsWith('https://avatars.githubusercontent.com/'))
+      continue;
 
-  return env.GITHUB_SPONSORS_FEATURED_TIERS
-    ? sponsors.filter((sponsor) =>
-        env.GITHUB_SPONSORS_FEATURED_TIERS!.includes(sponsor.tierId),
-      )
-    : sponsors;
+    sponsors.push({
+      id: sponsorEntity.login,
+      name: sponsorEntity.name || sponsorEntity.login,
+      logoUrl,
+      url: sponsorEntity.websiteUrl || sponsorEntity.url,
+    });
+  }
+  return sponsors;
 };
 
 export const getAllSponsors = async (): Promise<Sponsor[]> => {
-  const githubSponsors = await fetchGitHubSponsors();
+  'use cache';
+  cacheLife({ revalidate: 60 * 60 * 24 });
 
-  const allSponsors = [
-    ...(env.SPONSORS ?? []),
-    ...githubSponsors.map((sponsor) => ({
-      id: sponsor.login,
-      name: sponsor.name,
-      logoUrl: sponsor.avatarUrl,
-      url: sponsor.websiteUrl || sponsor.url,
-    })),
-  ];
+  const githubSponsors = await fetchGitHubSponsors().catch(() => {
+    log.warn({ message: 'github_sponsors_failed' });
+    return [];
+  });
 
-  const sponsorsWithRef = allSponsors.map((sponsor) => ({
+  return [...(env.SPONSORS ?? []), ...githubSponsors].map((sponsor) => ({
     ...sponsor,
     url: buildSponsorUrl(sponsor.url),
   }));
-
-  return sponsorsWithRef;
-};
-
-export const getSponsorImageRemotePatterns = async () => {
-  const sponsors = await getAllSponsors();
-
-  return sponsors.map((sponsor) => {
-    const url = new URL(sponsor.logoUrl);
-    return { hostname: url.hostname, pathname: url.pathname };
-  });
 };
