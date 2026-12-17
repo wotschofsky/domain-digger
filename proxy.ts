@@ -1,4 +1,4 @@
-import { toASCII } from 'node:punycode';
+import { domainToASCII } from 'node:url';
 
 import { evlogMiddleware } from 'evlog/next';
 import { type NextRequest, NextResponse } from 'next/server';
@@ -11,7 +11,8 @@ const addEvlogHeaders = evlogMiddleware();
 const lookupDomain = (segment: string) => {
   try {
     const domain = decodeURIComponent(segment);
-    if (domain.length > 253) return null;
+    // domainToASCII can truncate at URL delimiters or decode a second time.
+    if (domain.length > 253 || /[%/\\?#\s]/.test(domain)) return null;
     return domain.toLowerCase();
   } catch {
     return null;
@@ -20,10 +21,13 @@ const lookupDomain = (segment: string) => {
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // A rewrite through a different loopback hostname can re-enter the proxy.
+  if (pathname === '/lookup/invalid-domain') return NextResponse.next();
+
   if (pathname.startsWith('/lookup/')) {
     const [, , segment, ...tabs] = pathname.split('/');
     const domain = lookupDomain(segment);
-    const ascii = domain && toASCII(domain);
+    const ascii = domain && domainToASCII(domain);
 
     // Reject before the lookup starts and streaming commits a 200.
     if (!ascii || !isValidDomain(ascii)) {

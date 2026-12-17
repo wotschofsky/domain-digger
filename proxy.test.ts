@@ -12,6 +12,12 @@ describe('lookup proxy', () => {
     ['/lookup/not-a-domain', {}],
     ['/lookup/example..com/whois?_rsc', { rsc: '1' }],
     ['/lookup/example.com%2Ffoo/certs', {}],
+    ['/lookup/example.com%3Ffoo', {}],
+    ['/lookup/example.com%23foo', {}],
+    ['/lookup/example.com%5Cfoo', {}],
+    ['/lookup/example%252Ecom', {}],
+    ['/lookup/example.com%09', {}],
+    ['/lookup/xn--a.com', {}],
     ['/lookup/%FF', {}],
     ['/lookup/example.com..', {}],
   ] as const)('rewrites %s outside the lookup tree', async (path, headers) => {
@@ -35,13 +41,23 @@ describe('lookup proxy', () => {
     expect(response.headers.get('x-middleware-next')).toBe('1');
   });
 
-  it('keeps the tab and query when redirecting Unicode to punycode', async () => {
+  it.each([
+    ['bücher.de', 'xn--bcher-kva.de'],
+    ['ｅxample.com', 'example.com'],
+  ])('keeps the tab and query when normalizing %s', async (domain, ascii) => {
     const response = await proxy(
-      new NextRequest(origin + '/lookup/bücher.de/whois?x=1'),
+      new NextRequest(origin + '/lookup/' + domain + '/whois?x=1'),
     );
     expect(response.headers.get('location')).toBe(
-      origin + '/lookup/xn--bcher-kva.de/whois?x=1',
+      origin + '/lookup/' + ascii + '/whois?x=1',
     );
+  });
+
+  it('lets the 404 page render without another rewrite', async () => {
+    const response = await proxy(
+      new NextRequest(origin + '/lookup/invalid-domain'),
+    );
+    expect(response.headers.get('x-middleware-next')).toBe('1');
   });
 
   it('keeps the search shortcut', async () => {
