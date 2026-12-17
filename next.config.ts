@@ -54,6 +54,8 @@ const getNextConfig = async (): Promise<NextConfig> => ({
     },
   ],
   experimental: {
+    // Compiles route.go handlers; needs Go on PATH for dev and build
+    goRoutes: true,
     // Native Rust port of the React Compiler instead of the Babel transform
     turbopackRustReactCompiler: true,
     // Dev and build: drop stale compilation work from memory and the disk cache
