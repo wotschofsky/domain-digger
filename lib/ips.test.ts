@@ -6,6 +6,7 @@ import {
   getIpDnsName,
   getIpv4DnsName,
   getIpv6DnsName,
+  hostLookupLoader,
   lookupReverse,
   normalizeIpEnding,
 } from './ips';
@@ -341,5 +342,47 @@ describe('normalizeIpEnding', () => {
       const normalized = normalizeIpEnding(ip);
       expect(isIP(normalized), `${ip} -> ${normalized}`).toBe(true);
     }
+  });
+});
+
+describe('hostLookupLoader', () => {
+  afterEach(() => {
+    hostLookupLoader.clearAll();
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps successful networks and retries only the failed network', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ org: 'One', isp: 'One' }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ org: 'Two', isp: 'ISP' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(
+      await hostLookupLoader.loadMany(['192.0.2.1', '198.51.100.1']),
+    ).toEqual([['One'], expect.any(Error)]);
+    expect(
+      await hostLookupLoader.loadMany(['192.0.2.2', '198.51.100.2']),
+    ).toEqual([['One'], ['Two', 'ISP']]);
+    expect(fetchMock.mock.calls.flat()).toEqual([
+      'http://ip-api.com/json/192.0.2.0',
+      'http://ip-api.com/json/198.51.100.0',
+      'http://ip-api.com/json/198.51.100.0',
+    ]);
+  });
+
+  it('evicts the oldest network after 1024 entries', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ org: 'One' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const ips = Array.from(
+      { length: 1025 },
+      (_, i) => `2001:db8:${i.toString(16)}::1`,
+    );
+    await hostLookupLoader.loadMany(ips);
+    await hostLookupLoader.load(ips[1]);
+    expect(fetchMock).toHaveBeenCalledTimes(1025);
+    await hostLookupLoader.load(ips[0]);
+    expect(fetchMock).toHaveBeenCalledTimes(1026);
   });
 });

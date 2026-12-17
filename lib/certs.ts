@@ -61,24 +61,20 @@ export const lookupCerts = async (domain: string): Promise<CertsData> => {
 };
 
 export const lookupRelatedCerts = async (domain: string) => {
-  const requests = [lookupCerts(domain)];
+  const labels = domain.split('.');
+  const hasParentDomain = labels.filter(Boolean).length > 2;
+  const [exact, wildcard] = await Promise.all([
+    lookupCerts(domain),
+    hasParentDomain
+      ? lookupCerts(`*.${labels.slice(1).join('.')}`).catch(() => null)
+      : [],
+  ]);
 
-  const hasParentDomain = domain.split('.').filter(Boolean).length > 2;
-
-  if (hasParentDomain) {
-    const parentDomain = domain.split('.').slice(1).join('.');
-    requests.push(lookupCerts(`*.${parentDomain}`));
-  }
-
-  const responses = await Promise.all(requests);
-
-  const certs = responses
-    .flat()
-    .toSorted(
-      (a, b) =>
-        new Date(b.entry_timestamp).getTime() -
-        new Date(a.entry_timestamp).getTime(),
+  const certs = exact
+    .concat(wildcard ?? [])
+    .sort(
+      (a, b) => Date.parse(b.entry_timestamp) - Date.parse(a.entry_timestamp),
     );
 
-  return certs;
+  return { certs, incomplete: wildcard === null };
 };

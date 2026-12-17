@@ -168,21 +168,35 @@ export const normalizeIpEnding = (ip: string) =>
     .replace(/:([0-9a-fA-F]+)$/, ':0')
     .replace(/::$/, '::0');
 
-export const hostLookupLoader = new DataLoader(
-  async (keys: readonly string[]) =>
+class HostCache extends Map<string, Promise<string[]>> {
+  override set(key: string, value: Promise<string[]>) {
+    super.set(key, value);
+    if (this.size > 1024) this.delete(this.keys().next().value!);
+
+    // A retry may already have replaced an evicted request.
+    value.catch(() => {
+      if (this.get(key) === value) this.delete(key);
+    });
+    return this;
+  }
+}
+
+const lookupHost = async (ip: string) => {
+  const { org, isp } = await getIpDetails(normalizeIpEnding(ip));
+  return org === isp ? [org] : [org, isp].filter(Boolean);
+};
+
+export const hostLookupLoader = new DataLoader<string, string[]>(
+  async (keys) =>
     Promise.all(
-      keys.map(async (ip) => {
-        const normalIp = normalizeIpEnding(ip);
-        const data = await getIpDetails(normalIp);
-
-        if (data.org === data.isp) {
-          return [data.org];
-        }
-
-        return [data.org, data.isp].filter(Boolean);
-      }),
+      keys.map((ip) =>
+        lookupHost(ip).catch((error: unknown) =>
+          error instanceof Error ? error : new Error(String(error)),
+        ),
+      ),
     ),
   {
+    cacheMap: new HostCache(),
     cacheKeyFn: normalizeIpEnding,
   },
 );
