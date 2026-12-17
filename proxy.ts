@@ -24,7 +24,7 @@ const hasInvalidPunycode = (domain: string) =>
   domain.split('.').some((label) => {
     if (!label.startsWith('xn--')) return false;
     const decoded = domainToUnicode(label);
-    return !decoded || decoded === label;
+    return !decoded || decoded === label || domainToASCII(decoded) !== label;
   });
 
 export async function proxy(request: NextRequest) {

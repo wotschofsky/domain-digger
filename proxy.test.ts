@@ -18,6 +18,7 @@ describe('lookup proxy', () => {
     ['/lookup/example%252Ecom', {}],
     ['/lookup/example.com%09', {}],
     ['/lookup/xn--a.com', {}],
+    ['/lookup/xn---bba.com', {}],
     ['/lookup/xn--a.xn--bcher-kva.de', {}],
     ['/lookup/%FF', {}],
     ['/lookup/example.com..', {}],
@@ -34,6 +35,7 @@ describe('lookup proxy', () => {
   it.each([
     'com',
     'xn--fiqs8s',
+    'xn--bba.com',
     '*.xn--bcher-kva.de.',
     '*.example.com',
     '_dmarc.example.com.',
