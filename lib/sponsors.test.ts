@@ -29,18 +29,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it('configures exact manual logos and HTTPS GitHub avatars without fetching', async () => {
+it('allows configured logos without opening the optimizer to GitHub avatars', async () => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   const { default: config } = await import('../next.config');
   expect(fetch).not.toHaveBeenCalled();
   expect(config.images?.remotePatterns).toContainEqual(new URL(manual.logoUrl));
-  expect(config.images?.remotePatterns).toContainEqual({
-    protocol: 'https',
-    hostname: 'avatars.githubusercontent.com',
-    port: '',
-    pathname: '/**',
-  });
+  expect(
+    config.images?.remotePatterns?.map((pattern) => pattern.hostname),
+  ).not.toContain('avatars.githubusercontent.com');
 });
 
 it('waits for a request before contacting GitHub', async () => {
@@ -94,6 +91,7 @@ it('refreshes daily and adds only featured GitHub sponsors', async () => {
       id: 'example',
       name: 'example',
       logoUrl: sponsorEntity.avatarUrl,
+      githubAvatar: true,
       url: 'https://github.com/example?ref=domain-digger',
     },
   ]);

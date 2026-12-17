@@ -36,6 +36,8 @@ const SponsorList: FC<{ sponsors: Sponsor[] }> = ({ sponsors }) => {
               height={48}
               className="h-16 w-16 rounded-md"
               src={sponsor.logoUrl}
+              unoptimized={sponsor.githubAvatar}
+              referrerPolicy="no-referrer"
               alt={sponsor.name}
             />
           </a>

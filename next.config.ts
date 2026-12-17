@@ -27,12 +27,6 @@ const nextConfig: NextConfig = {
         hostname: 'static.wsky.dev',
         pathname: '/branding/**',
       },
-      {
-        protocol: 'https',
-        hostname: 'avatars.githubusercontent.com',
-        port: '',
-        pathname: '/**',
-      },
       ...(env.SPONSORS ?? []).map(({ logoUrl }) => new URL(logoUrl)),
     ],
     formats: ['image/avif', 'image/webp'],

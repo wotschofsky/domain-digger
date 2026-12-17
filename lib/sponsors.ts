@@ -10,6 +10,7 @@ export type Sponsor = {
   id: string;
   name: string;
   logoUrl: string;
+  githubAvatar?: boolean;
   url: string;
 };
 
@@ -64,14 +65,14 @@ const fetchGitHubSponsors = async () => {
                     login
                     name
                     url
-                    avatarUrl
+                    avatarUrl(size: 128)
                     websiteUrl
                   }
                   ... on Organization {
                     login
                     name
                     url
-                    avatarUrl
+                    avatarUrl(size: 128)
                     websiteUrl
                   }
                 }
@@ -112,6 +113,7 @@ const fetchGitHubSponsors = async () => {
       id: sponsorEntity.login,
       name: sponsorEntity.name || sponsorEntity.login,
       logoUrl,
+      githubAvatar: true,
       url: sponsorEntity.websiteUrl || sponsorEntity.url,
     });
   }
