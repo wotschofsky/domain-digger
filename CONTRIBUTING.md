@@ -16,6 +16,8 @@ The codebase can and should be formatted with Prettier using `pnpm format`.
 
 The UI may remain untested for now, while the core business logic located in `/lib` should have appropriate tests. Tests are run through Vitest.
 
+The resolver tests compare Domain Digger with `dig` on localhost. CI requires `dig`. Local runs warn and skip these comparisons if it is missing. Ubuntu users can install it with `sudo apt-get install bind9-dnsutils`. macOS includes it.
+
 ## Submitting changes
 
 Once submitted as a PR, all changes will receive a preview deployment through Vercel.
