@@ -77,13 +77,15 @@ describe('linkKeys', () => {
   });
 
   it('hashes a DNSKEY once per digest type, however many DS records point at it and copies the answer holds', () => {
-    const dsRecords = Array.from({ length: 40 }, () => buildDs(2));
+    const dsRecords = Array.from({ length: 40 }, (_, index) =>
+      buildDs(index % 2 === 0 ? 2 : 4),
+    );
     const keys = Array.from({ length: 40 }, () => ({ ...RFC_KEY }));
     vi.mocked(encodeDnskey).mockClear();
 
     expect(linkKeys(ZONE, dsRecords, keys).linkedKeys).toEqual([RFC_KEY]);
-    // 40 to tell the copies apart and one for the digest.
-    expect(encodeDnskey).toHaveBeenCalledTimes(41);
+    // 40 to tell the copies apart and one for each of the two digests.
+    expect(encodeDnskey).toHaveBeenCalledTimes(42);
   });
 
   it('inspects no key when the zone has no DS records', () => {
