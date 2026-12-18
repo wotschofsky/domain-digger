@@ -2,6 +2,7 @@
   "name": "domain-digger",
   "version": "0.1.0",
   "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": "24"
   },
@@ -90,11 +91,5 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
-  },
-  "pnpm": {
-    "overrides": {
-      "@types/react": "19.3.0",
-      "@types/react-dom": "19.3.0"
-    }
   }
 }
