@@ -24,13 +24,6 @@ export const generateMetadata = async ({
   });
 };
 
-const getResultMessage = (count: number, incomplete: boolean) => {
-  if (incomplete)
-    return 'Results are incomplete. We couldn’t check wildcard certificates. Please try again shortly.';
-  if (!count) return 'No issued certificates found!';
-  return `Found ${count} certificates.`;
-};
-
 const CertsResultsPage: FC<CertsResultsPageProps> = async (props) => {
   const { domain } = await props.params;
 
@@ -38,12 +31,19 @@ const CertsResultsPage: FC<CertsResultsPageProps> = async (props) => {
 
   await recordLookupAfter(domain, 'certs', certs.length > 0);
 
+  const resultMessage = (() => {
+    if (incomplete)
+      return 'Results are incomplete. We couldn’t check wildcard certificates. Please try again shortly.';
+    if (!certs.length) return 'No issued certificates found!';
+    return `Found ${certs.length} certificates.`;
+  })();
+
   return (
     <>
       {certs.length > 0 && <CertsTable certs={certs} />}
 
       <p className="mt-8 text-center text-zinc-500 dark:text-zinc-400">
-        {getResultMessage(certs.length, incomplete)}
+        {resultMessage}
       </p>
     </>
   );
