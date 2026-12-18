@@ -1,4 +1,3 @@
-import DataLoader from 'dataloader';
 import isIP from 'validator/lib/isIP';
 
 import { INCOMPLETE_LOOKUP_ERROR } from './resolvers/base-doh';
@@ -168,21 +167,26 @@ export const normalizeIpEnding = (ip: string) =>
     .replace(/:([0-9a-fA-F]+)$/, ':0')
     .replace(/::$/, '::0');
 
-export const hostLookupLoader = new DataLoader(
-  async (keys: readonly string[]) =>
-    Promise.all(
-      keys.map(async (ip) => {
-        const normalIp = normalizeIpEnding(ip);
-        const data = await getIpDetails(normalIp);
+// Share in-flight lookups and successful results across requests.
+const providersByNetwork = new Map<string, Promise<string[]>>();
 
-        if (data.org === data.isp) {
-          return [data.org];
-        }
+export const getIpProviders = (ip: string) => {
+  const network = normalizeIpEnding(ip);
+  const cached = providersByNetwork.get(network);
+  if (cached) return cached;
 
-        return [data.org, data.isp].filter(Boolean);
-      }),
-    ),
-  {
-    cacheKeyFn: normalizeIpEnding,
-  },
-);
+  const lookup = getIpDetails(network)
+    .then(({ org, isp }) => (org === isp ? [org] : [org, isp].filter(Boolean)))
+    .catch(() => {
+      // An evicted lookup may have been replaced while it was running.
+      if (providersByNetwork.get(network) === lookup)
+        providersByNetwork.delete(network);
+      return [];
+    });
+
+  providersByNetwork.set(network, lookup);
+  if (providersByNetwork.size > 1024) {
+    providersByNetwork.delete(providersByNetwork.keys().next().value!);
+  }
+  return lookup;
+};

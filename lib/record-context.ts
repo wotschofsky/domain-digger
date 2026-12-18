@@ -1,5 +1,5 @@
 import { RECORD_INSIGHTS } from './data';
-import { hostLookupLoader } from './ips';
+import { getIpProviders } from './ips';
 import type { ResolverMultiResponse } from './resolvers/base';
 
 export type RecordContextEntry = {
@@ -7,26 +7,18 @@ export type RecordContextEntry = {
   url?: string;
 };
 
-const getIpsInfo = async (ips: string[]): Promise<Record<string, string[]>> => {
-  const hosts = await hostLookupLoader.loadMany(ips);
-
-  return Object.fromEntries(
-    ips
-      .map((ip, index) => [ip, hosts[index]])
-      .filter(([, hosts]) => Array.isArray(hosts)),
-  );
-};
-
 export const getRecordContextEntries = async (
   records: ResolverMultiResponse,
 ) => {
   const allSubvalues: Record<string, RecordContextEntry[]> = {};
 
-  const ips = records.A.records
-    .map((r) => r.data)
-    .concat(records.AAAA.records.map((r) => r.data));
-
-  const ipsInfo = await getIpsInfo(ips);
+  const addresses = [...records.A.records, ...records.AAAA.records];
+  const providers = new Map<string, string[]>();
+  await Promise.all(
+    addresses.map(async ({ data }) => {
+      providers.set(data, await getIpProviders(data));
+    }),
+  );
 
   const flatRecords = Object.values(records).flatMap((r) => r.records);
   for (const record of flatRecords) {
@@ -43,12 +35,8 @@ export const getRecordContextEntries = async (
       }
     }
 
-    if (record.data in ipsInfo) {
-      subvalues.push(
-        ...ipsInfo[record.data].map((h) => ({
-          description: h,
-        })),
-      );
+    for (const description of providers.get(record.data) ?? []) {
+      subvalues.push({ description });
     }
 
     if (subvalues.length > 0) {
