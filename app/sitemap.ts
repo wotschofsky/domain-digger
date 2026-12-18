@@ -9,10 +9,7 @@ import { getTopDomains } from '@/lib/search';
 import { deduplicate } from '@/lib/utils';
 
 const LANDING_PAGES = LOOKUP_FEATURES.map((feature) => feature.landingPath);
-// Map results only show a bot warning to crawlers.
-const RESULTS_SUBPATHS = LOOKUP_FEATURES.filter(({ id }) => id !== 'map').map(
-  (feature) => feature.path,
-);
+const RESULTS_SUBPATHS = LOOKUP_FEATURES.map((feature) => feature.path);
 
 const getProgrammaticPaths = async () => {
   const topDomains = await getTopDomains(1000);
