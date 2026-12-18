@@ -10,7 +10,6 @@ import { recordLookupAfter } from '@/lib/search';
 import { findSubdomains } from '@/lib/subdomains';
 import { getSourceLabel } from '@/lib/subfinder-sources';
 
-import { getBotAlert } from '../_components/bot-alert';
 import { SubdomainsTable } from './_components/table';
 
 type SubdomainsResultsPageProps = {
@@ -36,9 +35,6 @@ const SubdomainsResultsPage: FC<SubdomainsResultsPageProps> = async ({
   params,
 }) => {
   const { domain } = await params;
-
-  const botAlert = await getBotAlert(domain);
-  if (botAlert) return botAlert;
 
   const { results, discoveryIncomplete, detailsReduced, detailedResultsLimit } =
     await findSubdomains(domain);
