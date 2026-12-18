@@ -1,7 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "corepack pnpm install --frozen-lockfile",
-  "buildCommand": "corepack pnpm run build",
   "functions": {
     "app/api/internal/resolve/arn/route.ts": { "regions": ["arn1"] },
     "app/api/internal/resolve/bom/route.ts": { "regions": ["bom1"] },
