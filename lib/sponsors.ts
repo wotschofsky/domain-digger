@@ -1,6 +1,5 @@
 import { log } from 'evlog';
 import { cacheLife } from 'next/cache';
-import { connection } from 'next/server';
 
 import { env } from '@/env';
 
@@ -120,31 +119,24 @@ const fetchGitHubSponsors = async () => {
   return sponsors;
 };
 
-const withReferral = (sponsor: Sponsor) => ({
-  ...sponsor,
-  url: buildSponsorUrl(sponsor.url),
-});
-
-export const manualSponsors = (env.SPONSORS ?? []).map(withReferral);
-
-const getCachedGitHubSponsors = async () => {
-  'use cache';
-  try {
-    const sponsors = await fetchGitHubSponsors();
-    cacheLife({ revalidate: 60 * 60 * 24 });
-    return sponsors;
-  } catch {
-    log.warn({ message: 'github_sponsors_failed' });
-    cacheLife({ revalidate: 5 * 60 });
-    return [];
-  }
-};
-
 export const getAllSponsors = async (): Promise<Sponsor[]> => {
-  if (!env.GITHUB_TOKEN) return manualSponsors;
+  'use cache';
 
-  // Keep the first cache fill out of landing page prerendering.
-  await connection();
-  const githubSponsors = await getCachedGitHubSponsors();
-  return [...manualSponsors, ...githubSponsors.map(withReferral)];
+  const sponsors: Sponsor[] = [...(env.SPONSORS ?? [])];
+  let revalidate = 60 * 60 * 24;
+
+  if (env.GITHUB_TOKEN) {
+    try {
+      sponsors.push(...(await fetchGitHubSponsors()));
+    } catch {
+      log.warn({ message: 'github_sponsors_failed' });
+      revalidate = 5 * 60;
+    }
+  }
+
+  cacheLife({ revalidate });
+  return sponsors.map((sponsor) => ({
+    ...sponsor,
+    url: buildSponsorUrl(sponsor.url),
+  }));
 };
