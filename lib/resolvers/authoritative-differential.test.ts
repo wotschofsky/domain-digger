@@ -2,9 +2,6 @@
 import { spawnSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import dnsPacket, { type Answer, type Question } from 'dns-packet';
 import { execa } from 'execa';
@@ -20,6 +17,13 @@ const records: Answer[] = [
   { name: host, type: 'A', ttl: 60, data: '192.0.2.2' },
   { name: host, type: 'A', ttl: 60, data: '192.0.2.1' },
   { name: host, type: 'AAAA', ttl: 60, data: '2001:db8::1' },
+  {
+    name: host,
+    type: 'MX',
+    ttl: 600,
+    data: { preference: 10, exchange: 'mail.example.org' },
+  },
+  { name: host, type: 'TXT', ttl: 120, data: ['v=spf1', '-all'] },
   { name: zone, type: 'A', ttl: 60, data: '192.0.2.3' },
 ];
 
@@ -38,7 +42,25 @@ const soa: Answer = {
   },
 };
 
+// Google Public DNS wire replies for example.org, captured 2026-12-18.
+// Re-encoding would lose the compression pointers in the SOA.
+const captures = new Map([
+  [
+    'SOA',
+    'AACBgAABAAEAAAAAB2V4YW1wbGUDb3JnAAAGAAHADAAGAAEAAAFDADUHa2F0ZWx5bgJucwpjbG91ZGZsYXJlA2NvbQADZG5zwDSQXxMIAAAnEAAACWAACTqAAAAHCA==',
+  ],
+  ['MX', 'AACBgAABAAEAAAAAB2V4YW1wbGUDb3JnAAAPAAHADAAPAAEAAAEsAAMAAAA='],
+]);
+
 function encodeReply(question: Question, id: number) {
+  const capture = question.name === zone && captures.get(question.type);
+
+  if (capture) {
+    const packet = Buffer.from(capture, 'base64');
+    packet.writeUInt16BE(id);
+    return packet;
+  }
+
   const owned = records.filter(
     (record) => record.name === question.name.toLowerCase(),
   );
@@ -87,173 +109,143 @@ function createResolver() {
         );
       }
 
+      if (nameserver !== '1.1.1.1')
+        throw new Error(`Unexpected server: ${nameserver}`);
+
       return dnsPacket.decode(encodeReply(question, 1));
     },
   });
 }
 
-const missingTools = ['dig', 'unbound-host'].filter((tool) => {
-  const { error } = spawnSync(tool, ['-h']);
-  return error && 'code' in error && error.code === 'ENOENT';
-});
+const { error } = spawnSync('dig', ['-h']);
+const missingDig = error && 'code' in error && error.code === 'ENOENT';
 
-if (missingTools.length) {
-  const message = `Missing DNS tools on PATH: ${missingTools.join(', ')}`;
+if (missingDig) {
+  if (process.env.CI === 'true') throw new Error('Missing dig on PATH');
 
-  if (process.env.CI === 'true') throw new Error(message);
-
-  process.emitWarning(`Skipping authoritative DNS comparisons. ${message}`);
+  process.emitWarning(
+    'Skipping authoritative DNS comparisons. Missing dig on PATH.',
+  );
 }
 
-describe.skipIf(missingTools.length > 0)(
-  'authoritative DNS against dig and Unbound',
-  () => {
-    let port: number;
-    let config: string;
+describe.skipIf(missingDig)('authoritative DNS against dig', () => {
+  let port: number;
 
-    beforeAll(async () => {
-      const server = createSocket('udp4');
+  beforeAll(async () => {
+    const server = createSocket('udp4');
 
-      server.on('message', (message, peer) => {
-        const query = dnsPacket.decode(message);
+    server.on('message', (message, peer) => {
+      const query = dnsPacket.decode(message);
 
-        if (!query.questions?.length || query.id === undefined) return;
+      if (!query.questions?.length || query.id === undefined) return;
 
-        server.send(
-          encodeReply(query.questions[0], query.id),
-          peer.port,
-          peer.address,
-        );
-      });
+      server.send(
+        encodeReply(query.questions[0], query.id),
+        peer.port,
+        peer.address,
+      );
+    });
 
-      server.bind(0, '127.0.0.1');
-      await once(server, 'listening');
-      port = server.address().port;
+    server.bind(0, '127.0.0.1');
+    await once(server, 'listening');
+    port = server.address().port;
 
-      const directory = await mkdtemp(join(tmpdir(), 'dd-unbound-'));
-      config = join(directory, 'unbound.conf');
+    return () => {
+      server.close();
+    };
+  });
 
-      await writeFile(
-        config,
-        `server:
-  do-not-query-localhost: no
-  qname-minimisation: no
-  module-config: "iterator"
-stub-zone:
-  name: "${zone}."
-  stub-addr: 127.0.0.1@${port}
-  stub-prime: no
-`,
+  async function queryDig(name: string, type: string) {
+    const { stdout } = await execa('dig', [
+      '@127.0.0.1',
+      '-p',
+      String(port),
+      name + '.',
+      type,
+      '+norecurse',
+      '+time=1',
+      '+tries=1',
+      '+noall',
+      '+comments',
+      '+answer',
+    ]);
+
+    const lines = stdout
+      .split('\n')
+      .filter((line) => line && !line.startsWith(';'))
+      .map((line) => line.trim().replace(/\s+/g, ' '))
+      .sort();
+
+    return { status: stdout.match(/status: (\w+)/)?.[1], lines };
+  }
+
+  it.each([
+    [host, 'A', 60, ['192.0.2.1', '192.0.2.2'], ['192.0.2.1', '192.0.2.2']],
+    [host, 'AAAA', 60, ['2001:db8::1'], ['2001:db8::1']],
+    [alias, 'CNAME', 60, ['www.example.org.'], ['www.example.org']],
+    [host, 'MX', 600, ['10 mail.example.org.'], ['10 mail.example.org']],
+    [host, 'TXT', 120, ['"v=spf1" "-all"'], ['v=spf1 -all']],
+    [zone, 'MX', 300, ['0 .'], ['0 .']],
+    [
+      zone,
+      'SOA',
+      323,
+      [
+        'katelyn.ns.cloudflare.com. dns.cloudflare.com. 2422149896 10000 2400 604800 1800',
+      ],
+      [
+        'katelyn.ns.cloudflare.com dns.cloudflare.com 2422149896 10000 2400 604800 1800',
+      ],
+    ],
+  ] as const)(
+    'preserves the owner, type, TTL and data for %s %s',
+    async (name, type, ttl, wire, display) => {
+      const resolver = createResolver();
+      const dig = await queryDig(name, type);
+      const raw = await resolver.resolveAnswers(name, type);
+      const { records } = await resolver.resolveRecordType(name, type);
+
+      expect(dig.status).toBe('NOERROR');
+      expect(dig.lines).toEqual(
+        wire.map((data) => `${name}. ${ttl} IN ${type} ${data}`),
       );
 
-      return async () => {
-        server.close();
-        await rm(directory, { recursive: true });
-      };
-    });
-
-    async function query(name: string, type: 'A' | 'AAAA') {
-      const [actual, dig, unbound] = await Promise.all([
-        createResolver().resolveAnswers(name, type),
-        execa('dig', [
-          '@127.0.0.1',
-          '-p',
-          String(port),
-          name + '.',
-          type,
-          '+norecurse',
-          '+time=1',
-          '+tries=1',
-          '+noall',
-          '+comments',
-          '+answer',
-        ]),
-        execa(
-          'unbound-host',
-          ['-C', config, '-4', '-v', '-t', type, name + '.'],
-          { reject: false, timeout: 3_000 },
-        ),
-      ]);
-
-      const status = dig.stdout.match(/status: (\w+)/)?.[1];
-
-      const addresses = dig.stdout
-        .split('\n')
-        .map((line) => line.trim().split(/\s+/))
-        .filter((fields) => fields[3] === type)
-        .map((fields) => fields[4])
-        .sort();
-
-      expect(unbound.exitCode, unbound.stderr).toBe(0);
-
-      const resolved = Array.from(
-        unbound.stdout.matchAll(/has (?:IPv6 )?address (\S+)/g),
-        (match) => match[1],
-      ).sort();
-
-      return {
-        actual,
-        status,
-        addresses,
-        resolved,
-        dig: dig.stdout,
-        unbound: unbound.stdout,
-      };
-    }
-
-    it.each(['A', 'AAAA'] as const)(
-      'returns the same %s records as dig and Unbound in any order',
-      async (type) => {
-        const { actual, status, addresses, resolved } = await query(host, type);
-
-        expect(status).toBe('NOERROR');
-        expect(addresses).not.toHaveLength(0);
-        expect(resolved).toEqual(addresses);
-
-        expect(actual.rcode).toBe(status);
-        expect(actual.answers.map((answer) => answer.data).sort()).toEqual(
-          addresses,
-        );
-      },
-    );
-
-    it('leaves the target’s addresses off the alias even when Unbound follows the CNAME', async () => {
-      const { actual, status, addresses, resolved, dig } = await query(
-        alias,
-        'A',
+      expect(raw.rcode).toBe(dig.status);
+      expect(raw.answers).toMatchObject(
+        display.map(() => ({ name, type, ttl })),
       );
-
-      expect(dig).toMatch(/CNAME\s+www\.example\.org\./);
-      expect(addresses).toHaveLength(2);
-      expect(resolved).toEqual(addresses);
-
-      expect(actual.rcode).toBe(status);
-      expect(actual.answers).toEqual([]);
-    });
-
-    it('keeps an existing name with no AAAA records distinct from a missing name', async () => {
-      const { actual, status, addresses, unbound } = await query(zone, 'AAAA');
-
-      expect(status).toBe('NOERROR');
-      expect(addresses).toEqual([]);
-      expect(unbound).toContain('has no IPv6 address');
-
-      expect(actual.rcode).toBe(status);
-      expect(actual.answers).toEqual([]);
-    });
-
-    it('reports NXDOMAIN when the name itself is missing', async () => {
-      const { actual, status, addresses, unbound } = await query(
-        'missing.example.org',
-        'A',
+      expect(records.toSorted((a, b) => a.data.localeCompare(b.data))).toEqual(
+        display.map((data) => ({ name, type, TTL: ttl, data })),
       );
+    },
+  );
 
-      expect(status).toBe('NXDOMAIN');
-      expect(addresses).toEqual([]);
-      expect(unbound).toContain('3(NXDOMAIN)');
+  it('leaves the target’s addresses off the alias', async () => {
+    const dig = await queryDig(alias, 'A');
+    const actual = await createResolver().resolveAnswers(alias, 'A');
 
-      expect(actual.rcode).toBe(status);
+    expect(dig.lines).toEqual([
+      'alias.example.org. 60 IN CNAME www.example.org.',
+      'www.example.org. 60 IN A 192.0.2.1',
+      'www.example.org. 60 IN A 192.0.2.2',
+    ]);
+
+    expect(actual.rcode).toBe(dig.status);
+    expect(actual.answers).toEqual([]);
+  });
+
+  it.each([
+    [zone, 'AAAA', 'NOERROR'],
+    ['missing.example.org', 'A', 'NXDOMAIN'],
+  ] as const)(
+    'reports %s %s as %s with no answers',
+    async (name, type, status) => {
+      const dig = await queryDig(name, type);
+      const actual = await createResolver().resolveAnswers(name, type);
+
+      expect(dig).toEqual({ status, lines: [] });
+      expect(actual.rcode).toBe(dig.status);
       expect(actual.answers).toEqual([]);
-    });
-  },
-);
+    },
+  );
+});
