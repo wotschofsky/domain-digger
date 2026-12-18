@@ -12,51 +12,39 @@ vi.mock('./_components/table', () => ({
 }));
 
 const domain = 'www.example.org';
-const renderPage = async () =>
-  renderToStaticMarkup(
-    await CertsResultsPage({ params: Promise.resolve({ domain }) }),
+const renderPage = async (exact: Response, wildcard: Response) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValueOnce(exact).mockResolvedValueOnce(wildcard),
   );
+  const page = await CertsResultsPage({ params: Promise.resolve({ domain }) });
+  return renderToStaticMarkup(page);
+};
+
+const unavailable = () => new Response(null, { status: 503 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 it('keeps exact matches when wildcard certificates are unavailable', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([{ name_value: domain }]))
-      .mockResolvedValueOnce(new Response(null, { status: 503 })),
+  const html = await renderPage(
+    Response.json([{ name_value: domain }]),
+    unavailable(),
   );
-
-  const html = await renderPage();
   expect(html).toContain(domain);
   expect(html).toContain('incomplete');
 });
 
 it('does not claim there are no certificates after a wildcard failure', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json([]))
-      .mockRejectedValueOnce(new Error('offline')),
-  );
-
-  const html = await renderPage();
+  const html = await renderPage(Response.json([]), unavailable());
   expect(html).toContain('incomplete');
   expect(html).not.toContain('No issued certificates');
 });
 
 it('surfaces exact lookup errors even when the wildcard succeeds', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(Response.json([{ name_value: '*.example.org' }])),
+  const wildcard = Response.json([{ name_value: '*.example.org' }]);
+  await expect(renderPage(unavailable(), wildcard)).rejects.toThrow(
+    'crt.sh is unavailable',
   );
-
-  await expect(renderPage()).rejects.toThrow('crt.sh is unavailable');
 });

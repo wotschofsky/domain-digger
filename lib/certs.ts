@@ -60,14 +60,18 @@ export const lookupCerts = async (domain: string): Promise<CertsData> => {
   );
 };
 
-export const lookupRelatedCerts = async (domain: string) => {
+const lookupWildcardCerts = async (domain: string) => {
   const labels = domain.split('.');
-  const hasParentDomain = labels.filter(Boolean).length > 2;
+  if (labels.filter(Boolean).length <= 2) return [];
+
+  const parent = labels.slice(1).join('.');
+  return lookupCerts(`*.${parent}`).catch(() => null);
+};
+
+export const lookupRelatedCerts = async (domain: string) => {
   const [exact, wildcard] = await Promise.all([
     lookupCerts(domain),
-    hasParentDomain
-      ? lookupCerts(`*.${labels.slice(1).join('.')}`).catch(() => null)
-      : [],
+    lookupWildcardCerts(domain),
   ]);
 
   const certs = exact

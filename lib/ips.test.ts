@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getIpDetails,
   getIpDnsName,
+  getIpProviders,
   getIpv4DnsName,
   getIpv6DnsName,
-  hostLookupLoader,
   lookupReverse,
   normalizeIpEnding,
 } from './ips';
@@ -345,9 +345,8 @@ describe('normalizeIpEnding', () => {
   });
 });
 
-describe('hostLookupLoader', () => {
+describe('getIpProviders', () => {
   afterEach(() => {
-    hostLookupLoader.clearAll();
     vi.unstubAllGlobals();
   });
 
@@ -359,12 +358,14 @@ describe('hostLookupLoader', () => {
       .mockResolvedValueOnce(Response.json({ org: 'Two', isp: 'ISP' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect(
-      await hostLookupLoader.loadMany(['192.0.2.1', '198.51.100.1']),
-    ).toEqual([['One'], expect.any(Error)]);
-    expect(
-      await hostLookupLoader.loadMany(['192.0.2.2', '198.51.100.2']),
-    ).toEqual([['One'], ['Two', 'ISP']]);
+    const ips = ['192.0.2.1', '198.51.100.1', '192.0.2.2'];
+    expect(await Promise.all(ips.map(getIpProviders))).toEqual([
+      ['One'],
+      [],
+      ['One'],
+    ]);
+    expect(await getIpProviders('192.0.2.2')).toEqual(['One']);
+    expect(await getIpProviders('198.51.100.2')).toEqual(['Two', 'ISP']);
     expect(fetchMock.mock.calls.flat()).toEqual([
       'http://ip-api.com/json/192.0.2.0',
       'http://ip-api.com/json/198.51.100.0',
@@ -379,10 +380,10 @@ describe('hostLookupLoader', () => {
       { length: 1025 },
       (_, i) => `2001:db8:${i.toString(16)}::1`,
     );
-    await hostLookupLoader.loadMany(ips);
-    await hostLookupLoader.load(ips[1]);
+    await Promise.all(ips.map(getIpProviders));
+    await getIpProviders(ips[1]);
     expect(fetchMock).toHaveBeenCalledTimes(1025);
-    await hostLookupLoader.load(ips[0]);
+    await getIpProviders(ips[0]);
     expect(fetchMock).toHaveBeenCalledTimes(1026);
   });
 });
