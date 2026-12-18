@@ -12,11 +12,12 @@ vi.mock('./_components/table', () => ({
 }));
 
 const domain = 'www.example.org';
-const renderPage = async (exact: Response, wildcard: Response) => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn().mockResolvedValueOnce(exact).mockResolvedValueOnce(wildcard),
-  );
+const renderPage = async (exact: Response, wildcard: Response | Error) => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(exact);
+  if (wildcard instanceof Error) fetchMock.mockRejectedValueOnce(wildcard);
+  else fetchMock.mockResolvedValueOnce(wildcard);
+  vi.stubGlobal('fetch', fetchMock);
+
   const page = await CertsResultsPage({ params: Promise.resolve({ domain }) });
   return renderToStaticMarkup(page);
 };
@@ -37,7 +38,7 @@ it('keeps exact matches when wildcard certificates are unavailable', async () =>
 });
 
 it('does not claim there are no certificates after a wildcard failure', async () => {
-  const html = await renderPage(Response.json([]), unavailable());
+  const html = await renderPage(Response.json([]), new Error('offline'));
   expect(html).toContain('incomplete');
   expect(html).not.toContain('No issued certificates');
 });
