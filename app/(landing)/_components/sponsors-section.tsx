@@ -1,5 +1,4 @@
 import Image from 'next/image';
-import { type FC, type HTMLAttributes } from 'react';
 
 import {
   Dialog,
@@ -10,14 +9,8 @@ import {
 } from '@/components/ui/dialog';
 
 import { getAllSponsors } from '@/lib/sponsors';
-import { cn } from '@/lib/utils';
 
-type SponsorsSectionProps = HTMLAttributes<HTMLElement>;
-
-export const SponsorsSection: FC<SponsorsSectionProps> = async ({
-  className,
-  ...props
-}) => {
+export const SponsorsSection = async () => {
   const allSponsors = await getAllSponsors();
 
   if (!allSponsors.length) {
@@ -25,10 +18,7 @@ export const SponsorsSection: FC<SponsorsSectionProps> = async ({
   }
 
   return (
-    <section
-      className={cn(className, 'flex flex-col items-center gap-4')}
-      {...props}
-    >
+    <section className="flex flex-col items-center gap-4">
       <h2 className="text-center font-semibold">Sponsored by</h2>
 
       <div className="mb-2 flex items-center justify-center gap-4">
