@@ -24,7 +24,7 @@ export const computeDsDigest = (
 };
 
 // A zone key with what a DS record is compared against. Digests are kept per
-// digest type, so a key is hashed once however many DS records name its tag.
+// digest type, so each is computed once however many DS records name its tag.
 type Candidate = {
   key: DnskeyData;
   tag: number;

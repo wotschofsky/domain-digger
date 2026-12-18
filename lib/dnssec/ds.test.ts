@@ -109,7 +109,17 @@ describe('linkKeys', () => {
   it('does not match a DNSKEY without the Zone Key flag', () => {
     const key = { ...RFC_KEY, flags: RFC_KEY.flags & ~0x0100 };
 
-    expect(linkKeys(ZONE, [RFC_DS], [key]).status).toBe('mismatch');
+    expect(linkKeys(ZONE, [buildDs(2, { key })], [key]).status).toBe(
+      'mismatch',
+    );
+  });
+
+  it('does not match a DS with the right digest and a wrong algorithm', () => {
+    const ds = buildDs(2);
+
+    expect(linkKeys(ZONE, [{ ...ds, algorithm: 8 }], [RFC_KEY]).status).toBe(
+      'mismatch',
+    );
   });
 
   it('does not match a DS with the right digest and a wrong key tag', () => {
