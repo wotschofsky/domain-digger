@@ -135,7 +135,7 @@ describe('DnsResolver', () => {
       expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     });
 
-    it('throws the first of several retryable failures when every type fails', async () => {
+    it('throws the first failure when every type fails', async () => {
       const first = new UserFacingError(refused);
       const resolver = new FakeResolver({ A: first, AAAA: new Error('bug') });
 
@@ -143,26 +143,6 @@ describe('DnsResolver', () => {
         resolver.resolveRecordTypes('example.com', ['A', 'AAAA']),
       ).rejects.toBe(first);
     });
-
-    it.each([
-      ['retryable failure', new UserFacingError(refused)],
-      ['bug', new Error('bug')],
-    ])(
-      'throws a %s over an earlier permanent failure',
-      async (_, temporary) => {
-        const permanent = new UserFacingError({ ...refused, retryable: false });
-
-        const resolver = new FakeResolver({
-          A: [],
-          PTR: permanent,
-          TXT: temporary,
-        });
-
-        await expect(
-          resolver.resolveRecordTypes('example.com', ['A', 'PTR', 'TXT']),
-        ).rejects.toBe(temporary);
-      },
-    );
 
     it('throws when the only successes are empty, instead of reporting no records', async () => {
       const failure = new UserFacingError(refused);

@@ -458,7 +458,9 @@ describe('AuthoritativeResolver transport policy', () => {
 
     await expect(
       resolver.resolveRecordType('example.com', 'RRSIG'),
-    ).rejects.toBeInstanceOf(UserFacingError);
+    ).rejects.toMatchObject({
+      payload: { title: 'Authoritative DNS servers did not answer' },
+    });
   });
 
   it('skips a non-authoritative response whose answers are all unrelated', async () => {
@@ -802,7 +804,9 @@ describe('AuthoritativeResolver transport policy', () => {
 
     await expect(
       resolver.resolveRecordType('example.eu', 'A'),
-    ).rejects.toBeInstanceOf(UserFacingError);
+    ).rejects.toMatchObject({
+      payload: { title: 'An authoritative DNS server refused the query' },
+    });
   });
 
   it('prefers a healthy sibling path over a lame parent delegation', async () => {

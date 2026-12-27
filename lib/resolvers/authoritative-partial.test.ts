@@ -80,7 +80,7 @@ describe('AuthoritativeResolver partial results', () => {
         domain: 'example.com',
         recordType: 'PTR',
         error: expect.objectContaining({
-          message: 'Authoritative DNS servers did not answer',
+          message: 'An authoritative DNS server refused the query',
           stack: expect.any(String),
           cause: expect.stringContaining('192.0.2.1'),
         }),

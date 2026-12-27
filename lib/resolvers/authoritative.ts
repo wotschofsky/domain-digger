@@ -19,7 +19,6 @@ import { retry } from '@/lib/utils';
 import { UserFacingError } from '../user-facing-error';
 import {
   DnsResolver,
-  isInBailiwick,
   type RawRecord,
   type RecordType,
   type ResolverResponse,
@@ -53,6 +52,11 @@ const buildEdnsOptRecord = (dnssecOk: boolean) => ({
   flag_do: dnssecOk,
   options: [],
 });
+
+// Rejects an upward referral to the root ('' never matches) and NS for a
+// foreign zone, which must not steer the walk.
+const isInBailiwick = (wantName: string, zone: string): boolean =>
+  wantName === zone || wantName.endsWith(`.${zone}`);
 
 // Walks share one probe per name and server at public suffixes (root, TLDs):
 // - Their servers normally refer names at or below the registrable domain
@@ -203,13 +207,6 @@ const rejectsEdns = (packet: Packet): boolean => {
     ? opt.extendedRcode === 1 && packet.rcode === 'NOERROR'
     : packet.rcode === 'FORMERR' || packet.rcode === 'NOTIMP';
 };
-
-// An OPT record's upper bits make it another code (RFC 6891 §6.1.3).
-const isRefusal = (packet: Packet): boolean =>
-  packet.rcode === 'REFUSED' &&
-  !packet.additionals?.some(
-    (record) => record.type === 'OPT' && record.extendedRcode > 0,
-  );
 
 // A records page renders once every walk ends: one walk reaching the 15s
 // function limit would discard every resolved type. Leaves room for the page's
@@ -754,8 +751,6 @@ export class AuthoritativeResolver extends DnsResolver {
         ...trace,
         `${recordType} ${domain} -> starting at cached delegation ${cached.zone}: ${cached.ips.join(', ')}`,
       ];
-
-      walk.delegations.addCachedDelegation(cached.zone, cached.ips);
     }
 
     const wantName = toCanonicalDnsName(domain);
@@ -859,8 +854,7 @@ export class AuthoritativeResolver extends DnsResolver {
       if (verdict.kind === 'rcode-error') {
         failedNameservers.push(`${candidate}: DNS ${verdict.rcode}${retried}`);
 
-        if (isRefusal(result.packet))
-          walk.delegations.addRefusal(domain, asked, candidate);
+        if (verdict.rcode === 'REFUSED') walk.refusedNames.add(wantName);
 
         if (verdict.rcode === 'REFUSED' || verdict.rcode === 'NOTIMP') {
           unsupportedRrsigCount++;
@@ -991,7 +985,7 @@ export class AuthoritativeResolver extends DnsResolver {
     // Some servers refuse direct RRSIG queries (REFUSED or NOTIMP, mixed within
     // one delegation): read as empty only for RRSIG when every candidate did.
     // Other types, SERVFAIL/FORMERR, skipped candidates and transport failures
-    // stay errors.
+    // stay retryable errors.
     const allUnsupported =
       unsupportedRrsigCount === candidateNameservers.length;
 
@@ -1006,20 +1000,18 @@ export class AuthoritativeResolver extends DnsResolver {
       };
     }
 
+    const wasRefused = walk.refusedNames.has(wantName);
+
     throw new UserFacingError(
-      walk.delegations.everyNameserverRefused(domain, recordType)
-        ? {
-            title: 'Authoritative DNS servers refused the query',
-            description:
-              'The nameservers responsible for this name refuse to answer. Usually that means its DNS zone is not set up there.',
-            retryable: false,
-          }
-        : {
-            title: 'Authoritative DNS servers did not answer',
-            description:
-              'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
-            retryable: true,
-          },
+      {
+        title: wasRefused
+          ? 'An authoritative DNS server refused the query'
+          : 'Authoritative DNS servers did not answer',
+        description: wasRefused
+          ? 'No nameserver answered, and at least one refused to. Usually that means the DNS zone is not set up there.'
+          : 'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
+        retryable: true,
+      },
       {
         cause: new Error(
           `All nameservers failed for ${domain} ${recordType}: ${failedNameservers.join('; ')}`,
@@ -1133,6 +1125,12 @@ export class AuthoritativeResolver extends DnsResolver {
       const currentZone = toCanonicalDnsName(zone);
       const nextZone = toCanonicalDnsName(nsRedirects[0].name);
 
+      // A referral must descend: repeating a cut, even with other servers, or
+      // going up cannot resolve the query.
+      if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
+        throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
+      }
+
       // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.
       // Out-of-bailiwick glue counts, or bootstrapping goes circular: com's
@@ -1147,20 +1145,6 @@ export class AuthoritativeResolver extends DnsResolver {
           delegatedNsNames.has(toCanonicalDnsName(redirect.name)) &&
           isPublicIp(redirect.data),
       );
-
-      // A referral rejected below is logged too: it may be the only one to list
-      // some nameserver of a deeper zone.
-      walk.delegations.addNameservers(nsRedirects);
-      for (const glue of aRedirects)
-        walk.delegations.addAddress(glue.name, glue.data);
-
-      // A referral must descend: repeating a cut, even with other servers, or
-      // going up cannot resolve the query.
-      if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
-        throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
-      }
-
-      walk.delegations.enterZone(domain, nextZone);
 
       if (aRedirects.length) {
         // Four, as for the root and NS lookups: each costs 2s, up to 7s with
@@ -1303,8 +1287,6 @@ export class AuthoritativeResolver extends DnsResolver {
     const resolvedSets: string[][] = [];
 
     const lookups = nsRedirects.slice(0, 4).map(async (ns) => {
-      walk.delegations.startLookup(ns.data);
-
       try {
         const resolved = await this.fetchRecordsRaw({
           domain: ns.data,
@@ -1316,13 +1298,9 @@ export class AuthoritativeResolver extends DnsResolver {
 
         // A records only, so each formats to its IP. The zone's owner sets
         // them, so only public ones count.
-        const addresses = resolved.answers
+        const ips = resolved.answers
           .map((a) => this.formatRecord(a))
-          .filter(isPublicIp);
-
-        walk.delegations.resolveLookup(ns.data, addresses);
-
-        const ips = addresses.filter((ip) => !failed.includes(ip));
+          .filter((ip) => isPublicIp(ip) && !failed.includes(ip));
 
         if (!ips.length) throw new Error(`no usable address (${ns.data})`);
 

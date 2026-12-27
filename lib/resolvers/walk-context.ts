@@ -1,5 +1,4 @@
 import { type RecordType, toCanonicalDnsName } from './base';
-import { DelegationLog } from './delegation-log';
 
 const MAX_RECURSION_DEPTH = 20;
 // Distinct requests per walk, like BIND's max-recursion-queries: depth alone
@@ -25,16 +24,15 @@ type SharedState<Response, Result> = {
   remaining: number;
   remainingSteps: number;
   requests: Map<string, Promise<Response>>;
-  delegations: DelegationLog;
+  refusedNames: Set<string>;
   fallback?: Result;
   timedOut?: true;
 };
 
 // One top-level walk, seen through immutable per-branch contexts:
 // - Every branch (referrals, glueless sub-lookups) shares the deadline,
-//   budgets, sent requests, delegation log and fallback, so no delegation level
-//   stacks a fresh allowance. Depth and ancestry are per branch; deeper steps
-//   derive new ones.
+//   budgets, sent requests and fallback, so no delegation level stacks a fresh
+//   allowance. Depth and ancestry are per branch; deeper steps derive new ones.
 // - Reusing a sent request, a rejection included, costs no slot or packets.
 // - A new walk gets fresh budgets and can retry rejected requests (transport
 //   failures); the resolver keeps resolved ones cached, rcode failures too.
@@ -65,7 +63,7 @@ export class WalkContext<Response, Result> {
         remaining: MAX_CANDIDATES_PER_WALK,
         remainingSteps: MAX_CANDIDATES_PER_WALK * MAX_RECURSION_DEPTH,
         requests: new Map(),
-        delegations: new DelegationLog(),
+        refusedNames: new Set(),
       },
       0,
       new Set(),
@@ -116,8 +114,9 @@ export class WalkContext<Response, Result> {
     return this.shared.remainingSteps > 0;
   }
 
-  get delegations(): DelegationLog {
-    return this.shared.delegations;
+  // Names some server answered REFUSED for.
+  get refusedNames(): Set<string> {
+    return this.shared.refusedNames;
   }
 
   // Set once the walk's timeout fired: what still runs is leftover work.
