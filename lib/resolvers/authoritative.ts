@@ -1008,7 +1008,7 @@ export class AuthoritativeResolver extends DnsResolver {
           ? 'An authoritative DNS server refused the query'
           : 'Authoritative DNS servers did not answer',
         description: wasRefused
-          ? 'No nameserver answered, and at least one refused to. Usually that means the DNS zone is not set up there.'
+          ? 'At least one nameserver refused the query. It may not host this DNS zone, or not answer this type of query.'
           : 'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
         retryable: true,
       },
