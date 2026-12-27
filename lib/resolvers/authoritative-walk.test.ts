@@ -1347,8 +1347,8 @@ describe('AuthoritativeResolver refusals', () => {
   const buildFailure = (rcode: string, name: string, type: RecordType) =>
     ({ ...buildReply(name, type), rcode, flag_aa: false }) as DecodedPacket;
 
-  // Two roots delegate example.com to `hosts`, the first at 1.0.0.1 and the
-  // second at 1.0.0.2, which refuse every query. `override` replaces replies.
+  // Two roots delegate example.com to `hosts`, at 1.0.0.1, 1.0.0.2 and so on,
+  // which refuse every query. `override` replaces replies.
   const lookUpRefused = async ({
     name = 'example.com',
     hosts = ['ns1.example.net', 'ns2.example.net'],
@@ -1480,6 +1480,20 @@ describe('AuthoritativeResolver refusals', () => {
       },
     ],
     [
+      'the glue of the other nameserver may be stale because its address lookup fails',
+      {
+        glue: ['1.0.0.1', '1.0.0.2'],
+        override: ({ domain, recordType }) =>
+          domain === 'ns2.example.net'
+            ? buildFailure('SERVFAIL', domain, recordType)
+            : undefined,
+      },
+    ],
+    [
+      'a fifth nameserver is never looked up',
+      { hosts: [1, 2, 3, 4, 5].map((i) => `ns${i}.example.net`) },
+    ],
+    [
       'the other nameserver is skipped at the deadline',
       {
         hosts: ['ns1.example.com', 'ns2.example.com'],
@@ -1522,8 +1536,13 @@ describe('AuthoritativeResolver refusals', () => {
     const { error } = await lookUpRefused({
       name: 'www.example.com',
       glue: ['1.0.0.1', '1.0.0.2'],
-      override: ({ domain, recordType, nameserver }) =>
-        nameserver === '1.0.0.1' || nameserver === '1.0.0.2'
+      override: ({ domain, recordType, nameserver }) => {
+        if (domain === 'ns3.example.net')
+          return buildReply(domain, recordType, [
+            buildAddress(domain, '1.0.0.3'),
+          ]);
+
+        return nameserver === '1.0.0.1' || nameserver === '1.0.0.2'
           ? buildReferral(
               domain,
               recordType,
@@ -1531,7 +1550,8 @@ describe('AuthoritativeResolver refusals', () => {
               ['ns3.example.net'],
               ['1.0.0.3'],
             )
-          : undefined,
+          : undefined;
+      },
     });
 
     expect(error).toMatchObject({ payload: { retryable: false } });
@@ -1656,33 +1676,84 @@ describe('AuthoritativeResolver refusals', () => {
     ).rejects.toMatchObject({ payload: { retryable: true } });
   });
 
-  it('stays retryable when resolving a nameserver reveals another one that was never asked', async () => {
-    const { error, asked } = await lookUpRefused({
-      hosts: ['ns1.example.com'],
-      override: ({ domain, recordType, nameserver }) => {
-        if (domain !== 'ns1.example.com') return undefined;
+  // s3.amazonaws.com is a private suffix, so its names have another owner.
+  it.each([
+    { zone: 'example.com', host: 'ns1.example.com' },
+    { zone: 'amazonaws.com', host: 'ns1.s3.amazonaws.com' },
+  ])(
+    'stays retryable when resolving $host reveals another nameserver that was never asked',
+    async ({ zone, host }) => {
+      const { error, asked } = await lookUpRefused({
+        name: zone,
+        override: ({ domain, recordType, nameserver }) => {
+          if (nameserver === '1.0.0.2')
+            return buildReply(domain, recordType, [
+              buildAddress(domain, '1.0.0.1'),
+            ]);
 
-        return nameserver === '1.0.0.2'
+          if (nameserver === '1.0.0.1') return undefined;
+
+          return domain === host
+            ? buildReferral(
+                domain,
+                recordType,
+                zone,
+                [`ns2.${zone}`],
+                ['1.0.0.2'],
+              )
+            : buildReferral(domain, recordType, zone, [host]);
+        },
+      });
+
+      expect(asked).toContain('1.0.0.1');
+      expect(error).toMatchObject({ payload: { retryable: true } });
+    },
+  );
+
+  it('ignores the nameservers of a zone that does not contain the name', async () => {
+    const { error } = await lookUpRefused({
+      hosts: ['ns1.dns.example.com'],
+      override: ({ domain, recordType, nameserver }) => {
+        if (domain !== 'ns1.dns.example.com') return undefined;
+
+        return nameserver === '1.0.0.3'
           ? buildReply(domain, recordType, [buildAddress(domain, '1.0.0.1')])
           : buildReferral(
               domain,
               recordType,
-              'example.com',
-              ['ns2.example.com'],
-              ['1.0.0.2'],
+              'dns.example.com',
+              ['ns3.example.net'],
+              ['1.0.0.3'],
             );
       },
     });
 
-    expect(asked).toContain('1.0.0.1');
-    expect(error).toMatchObject({ payload: { retryable: true } });
+    expect(error).toMatchObject({ payload: { retryable: false } });
+  });
+
+  it('is not retryable when the nameservers also refuse the lookups of their own addresses', async () => {
+    const { error } = await lookUpRefused({
+      glue: ['1.0.0.1', '1.0.0.2'],
+      override: ({ domain, recordType, nameserver }) =>
+        domain !== 'example.com' && nameserver.startsWith('192.0.2.')
+          ? buildReferral(
+              domain,
+              recordType,
+              'example.net',
+              ['ns1.example.net', 'ns2.example.net'],
+              ['1.0.0.1', '1.0.0.2'],
+            )
+          : undefined,
+    });
+
+    expect(error).toMatchObject({ payload: { retryable: false } });
   });
 
   it('stays retryable when a registry on a private suffix refuses', async () => {
     const { error } = await lookUpRefused({
       name: 'example.uk.com',
       override: ({ domain, recordType, nameserver }) =>
-        nameserver.startsWith('192.0.2.')
+        domain === 'example.uk.com' && nameserver.startsWith('192.0.2.')
           ? buildReferral(
               domain,
               recordType,
@@ -1739,7 +1810,7 @@ describe('AuthoritativeResolver refusals', () => {
     const { error } = await lookUpRefused({
       recordType: 'DS',
       override: ({ domain, recordType, nameserver }) => {
-        if (nameserver.startsWith('192.0.2.'))
+        if (domain === 'example.com' && nameserver.startsWith('192.0.2.'))
           return buildReferral(
             domain,
             recordType,

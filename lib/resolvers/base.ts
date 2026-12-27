@@ -13,8 +13,9 @@ export type RecordType = (typeof ALL_RECORD_TYPES)[number];
 export const toCanonicalDnsName = (name: string): string =>
   name.replace(/\.$/, '').toLowerCase();
 
-// Rejects an upward referral to the root ('' never matches) and NS for a
-// foreign zone, which must not steer a walk. Takes canonical names.
+// Whether a name is the zone or below it, both canonical. Rejects an upward
+// referral to the root ('' never matches) and NS for a foreign zone, which must
+// not steer a walk.
 export const isInBailiwick = (wantName: string, zone: string): boolean =>
   wantName === zone || wantName.endsWith(`.${zone}`);
 

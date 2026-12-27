@@ -748,7 +748,7 @@ export class AuthoritativeResolver extends DnsResolver {
         `${recordType} ${domain} -> starting at cached delegation ${cached.zone}: ${cached.ips.join(', ')}`,
       ];
 
-      walk.delegations.addCachedDelegation(domain, cached.zone, cached.ips);
+      walk.delegations.addCachedDelegation(cached.zone, cached.ips);
     }
 
     const wantName = toCanonicalDnsName(domain);
@@ -1325,6 +1325,10 @@ export class AuthoritativeResolver extends DnsResolver {
         return ips;
       } catch (error) {
         subTrace.push(`A ${ns.data} -> failed: ${describeError(error)}`);
+
+        if (error instanceof UserFacingError && error.payload.retryable)
+          walk.delegations.addFailedAddressLookup(domain);
+
         throw error;
       }
     });

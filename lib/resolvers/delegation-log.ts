@@ -28,8 +28,8 @@ const addToSet = (
   sets.set(key, set);
 };
 
-// What one walk learned about the nameservers of its names' own zones, so that
-// its failure can be told apart: refused by all of them, or anything less
+// What one walk learned about the nameservers it was referred to, so that its
+// failure can be told apart: refused by all of them, or anything less
 // certain, such as a server that was skipped or never resolved.
 export class DelegationLog {
   // The own zone each queried name was last referred to in this walk.
@@ -41,20 +41,21 @@ export class DelegationLog {
   // a retry could not reach one there either.
   private readonly addresses = new Map<string, Set<string>>();
   private readonly refusals = new Set<string>();
+  // Queried names with a nameserver whose address lookup failed for now: its
+  // glue may be stale.
+  private readonly unresolved = new Set<string>();
 
   addReferral(domain: string, zone: string, hosts: string[]): void {
-    if (!isOwnZone(domain, zone)) return;
+    if (isOwnZone(domain, zone))
+      this.lastZones.set(toCanonicalDnsName(domain), zone);
 
-    this.lastZones.set(toCanonicalDnsName(domain), zone);
     addToSet(this.hosts, zone, hosts.map(toCanonicalDnsName));
   }
 
   // A cached delegation has lost its NS names, so each address stands in for
   // one: the next referral may no longer list an address that failed here. It
   // may lack servers, so it is no referral and proves no refusal by itself.
-  addCachedDelegation(domain: string, zone: string, addresses: string[]): void {
-    if (!isOwnZone(domain, zone)) return;
-
+  addCachedDelegation(zone: string, addresses: string[]): void {
     addToSet(this.hosts, zone, addresses);
     for (const address of addresses) this.addAddress(address, address);
   }
@@ -67,10 +68,14 @@ export class DelegationLog {
     this.refusals.add(REFUSAL_KEY(domain, recordType, address));
   }
 
+  addFailedAddressLookup(domain: string): void {
+    this.unresolved.add(toCanonicalDnsName(domain));
+  }
+
   everyNameserverRefused(domain: string, recordType: RecordType): boolean {
     const name = toCanonicalDnsName(domain);
     const lastZone = this.lastZones.get(name);
-    if (lastZone === undefined) return false;
+    if (lastZone === undefined || this.unresolved.has(name)) return false;
 
     // Deeper zones of the name count too: a walk whose cached servers failed
     // may not be referred to them again.
