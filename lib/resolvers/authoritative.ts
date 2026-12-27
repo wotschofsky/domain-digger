@@ -1132,13 +1132,7 @@ export class AuthoritativeResolver extends DnsResolver {
         throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
       }
 
-      walk.delegations.addReferral(
-        domain,
-        nextZone,
-        nsRedirects
-          .filter((ns) => toCanonicalDnsName(ns.name) === nextZone)
-          .map((ns) => ns.data),
-      );
+      walk.delegations.addReferral(domain, nextZone, nsRedirects);
 
       // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.
@@ -1298,9 +1292,9 @@ export class AuthoritativeResolver extends DnsResolver {
     // winner are already collected as fallbacks.
     const resolvedSets: string[][] = [];
 
-    const lookedUp = nsRedirects.slice(0, 4);
+    const lookups = nsRedirects.slice(0, 4).map(async (ns) => {
+      walk.delegations.startLookup(ns.data);
 
-    const lookups = lookedUp.map(async (ns) => {
       try {
         const resolved = await this.fetchRecordsRaw({
           domain: ns.data,
@@ -1316,7 +1310,7 @@ export class AuthoritativeResolver extends DnsResolver {
           .map((a) => this.formatRecord(a))
           .filter(isPublicIp);
 
-        walk.delegations.addLookup(ns.data, addresses);
+        walk.delegations.resolveLookup(ns.data, addresses);
 
         const ips = addresses.filter((ip) => !failed.includes(ip));
 
@@ -1326,10 +1320,6 @@ export class AuthoritativeResolver extends DnsResolver {
         return ips;
       } catch (error) {
         subTrace.push(`A ${ns.data} -> failed: ${describeError(error)}`);
-
-        if (error instanceof UserFacingError && error.payload.retryable)
-          walk.delegations.addOpenLookup(ns.data);
-
         throw error;
       }
     });
@@ -1340,9 +1330,6 @@ export class AuthoritativeResolver extends DnsResolver {
       const reasons = (error as AggregateError).errors.map(describeError);
       throw new Error(`Bad redirects for ${domain}: ${reasons.join('; ')}`);
     }
-
-    // The walk may fail before the slower siblings end.
-    for (const ns of lookedUp) walk.delegations.addOpenLookup(ns.data);
 
     const tried = [...new Set(resolvedSets.flat())].slice(0, 4);
 

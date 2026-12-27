@@ -41,18 +41,26 @@ export class DelegationLog {
   // a retry could not reach one there either.
   private readonly addresses = new Map<string, Set<string>>();
   private readonly refusals = new Set<string>();
-  // NS names whose address lookup succeeded, and those where one failed for now
-  // or may still be running. One success is enough: a lookup inside another one
-  // can fail by itself, for example as a circular dependency. A name only in the
-  // latter may have stale glue.
+  // NS names whose address was looked up, and those where a lookup succeeded. A
+  // name only in the former may have stale glue, whether its lookup failed or
+  // still runs. One success is enough: a lookup inside another one can fail by
+  // itself, for example as a circular dependency.
+  private readonly startedLookups = new Set<string>();
   private readonly resolvedLookups = new Set<string>();
-  private readonly openLookups = new Set<string>();
 
-  addReferral(domain: string, zone: string, hosts: string[]): void {
+  // `nameservers` may include ones of zones above or below `zone`.
+  addReferral(
+    domain: string,
+    zone: string,
+    nameservers: { name: string; data: string }[],
+  ): void {
     if (isOwnZone(domain, zone))
       this.lastZones.set(toCanonicalDnsName(domain), zone);
 
-    addToSet(this.hosts, zone, hosts.map(toCanonicalDnsName));
+    for (const { name, data } of nameservers)
+      addToSet(this.hosts, toCanonicalDnsName(name), [
+        toCanonicalDnsName(data),
+      ]);
   }
 
   // A cached delegation has lost its NS names, so each address stands in for
@@ -71,14 +79,14 @@ export class DelegationLog {
     this.refusals.add(REFUSAL_KEY(domain, recordType, address));
   }
 
-  // A successful lookup, even one without addresses.
-  addLookup(host: string, addresses: string[]): void {
-    this.resolvedLookups.add(toCanonicalDnsName(host));
-    for (const address of addresses) this.addAddress(host, address);
+  startLookup(host: string): void {
+    this.startedLookups.add(toCanonicalDnsName(host));
   }
 
-  addOpenLookup(host: string): void {
-    this.openLookups.add(toCanonicalDnsName(host));
+  // The lookup succeeded, even if without addresses.
+  resolveLookup(host: string, addresses: string[]): void {
+    this.resolvedLookups.add(toCanonicalDnsName(host));
+    for (const address of addresses) this.addAddress(host, address);
   }
 
   everyNameserverRefused(domain: string, recordType: RecordType): boolean {
@@ -99,7 +107,7 @@ export class DelegationLog {
 
       return (
         addresses !== undefined &&
-        (this.resolvedLookups.has(host) || !this.openLookups.has(host)) &&
+        (this.resolvedLookups.has(host) || !this.startedLookups.has(host)) &&
         [...addresses].every((address) =>
           this.refusals.has(REFUSAL_KEY(domain, recordType, address)),
         )

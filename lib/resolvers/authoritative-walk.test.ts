@@ -1835,7 +1835,68 @@ describe('AuthoritativeResolver refusals', () => {
     },
   );
 
-  it('is not retryable when the nameservers also refuse the lookups of their own addresses', async () => {
+  it('stays retryable when the lookup of a nameserver still runs inside a slower branch', async () => {
+    const addresses: Record<string, string> = {
+      'ns2.provider.example': '1.0.0.2',
+      'ns3.example.org': '1.0.0.5',
+    };
+
+    const { error, asked } = await lookUpRefused({
+      hosts: ['ns1.example.com', 'ns2.provider.example'],
+      glue: ['1.0.0.1'],
+      override: ({ domain, recordType, nameserver }) => {
+        if (domain === 'ns1.example.com') return new Promise(() => {});
+
+        if (domain === 'ns4.other.example')
+          return buildReferral(domain, recordType, 'other.example', [
+            'ns1.example.com',
+          ]);
+
+        if (domain === 'ns2.provider.example' && nameserver !== '1.0.0.5')
+          return buildReferral(domain, recordType, 'provider.example', [
+            'ns3.example.org',
+            'ns4.other.example',
+          ]);
+
+        return domain in addresses
+          ? buildReply(domain, recordType, [
+              buildAddress(domain, addresses[domain]),
+            ])
+          : undefined;
+      },
+    });
+
+    expect(asked).toEqual(expect.arrayContaining(['1.0.0.1', '1.0.0.2']));
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when a deeper zone listed in the same referral has a failing nameserver', async () => {
+    const { error, asked } = await lookUpRefused({
+      name: 'www.sub.example.com',
+      override: ({ domain, recordType, nameserver }) => {
+        if (nameserver === '1.0.0.2')
+          return buildFailure('SERVFAIL', domain, recordType);
+
+        if (!nameserver.startsWith('192.0.2.')) return undefined;
+
+        const referral = buildReferral(
+          domain,
+          recordType,
+          'example.com',
+          ['ns1.example.com', 'ns1.sub.example.com'],
+          ['1.0.0.1', '1.0.0.2'],
+        );
+
+        referral.authorities![1].name = 'sub.example.com';
+        return referral;
+      },
+    });
+
+    expect(asked).toEqual(expect.arrayContaining(['1.0.0.1', '1.0.0.2']));
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when the nameservers also refuse the lookups of their own addresses', async () => {
     const { error } = await lookUpRefused({
       glue: ['1.0.0.1', '1.0.0.2'],
       override: ({ domain, recordType, nameserver }) =>
@@ -1850,7 +1911,7 @@ describe('AuthoritativeResolver refusals', () => {
           : undefined,
     });
 
-    expect(error).toMatchObject({ payload: { retryable: false } });
+    expect(error).toMatchObject({ payload: { retryable: true } });
   });
 
   it('stays retryable when a registry on a private suffix refuses', async () => {
