@@ -1362,11 +1362,13 @@ describe('AuthoritativeResolver refusals', () => {
     glue?: string[];
     recordType?: RecordType;
     fallbackDeadlineMs?: number;
-    override?: (request: AuthoritativeRequest) => DecodedPacket | undefined;
+    override?: (
+      request: AuthoritativeRequest,
+    ) => DecodedPacket | Promise<DecodedPacket> | undefined;
   }) => {
     const udpTransport = vi.fn<AuthoritativeUdpTransport>(async (request) => {
       const { domain, nameserver } = request;
-      const reply = override?.(request);
+      const reply = await override?.(request);
       if (reply) return reply;
 
       if (!nameserver.startsWith('192.0.2.'))
@@ -1730,6 +1732,108 @@ describe('AuthoritativeResolver refusals', () => {
 
     expect(error).toMatchObject({ payload: { retryable: false } });
   });
+
+  it("is not retryable when only the lookups of the registry's nameservers fail", async () => {
+    const { error } = await lookUpRefused({
+      override: ({ domain, recordType, nameserver }) => {
+        if (domain === 'ns1.registry.example')
+          return buildFailure('SERVFAIL', domain, recordType);
+
+        if (domain !== 'example.com') return undefined;
+
+        if (nameserver === '1.0.0.4')
+          return buildReferral(domain, recordType, 'example.com', [
+            'ns1.example.net',
+            'ns2.example.net',
+          ]);
+
+        return nameserver.startsWith('192.0.2.')
+          ? buildReferral(
+              domain,
+              recordType,
+              'com',
+              ['ns1.registry.example'],
+              ['1.0.0.4'],
+            )
+          : undefined;
+      },
+    });
+
+    expect(error).toMatchObject({ payload: { retryable: false } });
+  });
+
+  // b.example's only nameserver is in a.example, which lists b.example's one:
+  // looking up the first inside the lookup of the second is circular.
+  it('is not retryable when a nameserver lookup fails only inside the lookup of another nameserver', async () => {
+    const addresses: Record<string, string> = {
+      'ns.a.example': '1.0.0.1',
+      'ns.b.example': '1.0.0.2',
+      'ns.c.example': '1.0.0.5',
+    };
+
+    const { error, asked } = await lookUpRefused({
+      hosts: ['ns.a.example', 'ns.b.example'],
+      override: ({ domain, recordType, nameserver }) => {
+        if (!(domain in addresses)) return undefined;
+
+        if (nameserver.startsWith('192.0.2.')) {
+          if (domain === 'ns.a.example')
+            return buildReferral(domain, recordType, 'a.example', [
+              'ns.b.example',
+              'ns.c.example',
+            ]);
+
+          if (domain === 'ns.b.example')
+            return buildReferral(domain, recordType, 'b.example', [
+              'ns.a.example',
+            ]);
+        }
+
+        return buildReply(domain, recordType, [
+          buildAddress(domain, addresses[domain]),
+        ]);
+      },
+    });
+
+    expect(asked).toEqual(expect.arrayContaining(['1.0.0.1', '1.0.0.2']));
+    expect(error).toMatchObject({ payload: { retryable: false } });
+  });
+
+  it.each([
+    {
+      outcome: 'fails',
+      reply: buildFailure('SERVFAIL', 'ns1.example.com', 'A'),
+    },
+    { outcome: 'never ends', reply: new Promise<DecodedPacket>(() => {}) },
+  ])(
+    'stays retryable when the only lookup of a nameserver, inside the lookup of another one, $outcome',
+    async ({ reply }) => {
+      const { error, asked } = await lookUpRefused({
+        hosts: ['ns1.example.com', 'ns2.provider.example'],
+        glue: ['1.0.0.1'],
+        override: ({ domain, recordType, nameserver }) => {
+          if (domain === 'ns1.example.com') return reply;
+
+          if (domain === 'ns3.example.org')
+            return buildReply(domain, recordType, [
+              buildAddress(domain, '1.0.0.5'),
+            ]);
+
+          if (domain !== 'ns2.provider.example') return undefined;
+
+          return nameserver === '1.0.0.5'
+            ? buildReply(domain, recordType, [buildAddress(domain, '1.0.0.2')])
+            : buildReferral(domain, recordType, 'provider.example', [
+                'ns1.example.com',
+                'ns3.example.org',
+              ]);
+        },
+      });
+
+      expect(asked).toEqual(expect.arrayContaining(['1.0.0.1', '1.0.0.2']));
+      expect(error).toMatchObject({ payload: { retryable: true } });
+    },
+  );
 
   it('is not retryable when the nameservers also refuse the lookups of their own addresses', async () => {
     const { error } = await lookUpRefused({

@@ -1298,7 +1298,9 @@ export class AuthoritativeResolver extends DnsResolver {
     // winner are already collected as fallbacks.
     const resolvedSets: string[][] = [];
 
-    const lookups = nsRedirects.slice(0, 4).map(async (ns) => {
+    const lookedUp = nsRedirects.slice(0, 4);
+
+    const lookups = lookedUp.map(async (ns) => {
       try {
         const resolved = await this.fetchRecordsRaw({
           domain: ns.data,
@@ -1314,8 +1316,7 @@ export class AuthoritativeResolver extends DnsResolver {
           .map((a) => this.formatRecord(a))
           .filter(isPublicIp);
 
-        for (const address of addresses)
-          walk.delegations.addAddress(ns.data, address);
+        walk.delegations.addLookup(ns.data, addresses);
 
         const ips = addresses.filter((ip) => !failed.includes(ip));
 
@@ -1327,7 +1328,7 @@ export class AuthoritativeResolver extends DnsResolver {
         subTrace.push(`A ${ns.data} -> failed: ${describeError(error)}`);
 
         if (error instanceof UserFacingError && error.payload.retryable)
-          walk.delegations.addFailedAddressLookup(domain);
+          walk.delegations.addOpenLookup(ns.data);
 
         throw error;
       }
@@ -1339,6 +1340,9 @@ export class AuthoritativeResolver extends DnsResolver {
       const reasons = (error as AggregateError).errors.map(describeError);
       throw new Error(`Bad redirects for ${domain}: ${reasons.join('; ')}`);
     }
+
+    // The walk may fail before the slower siblings end.
+    for (const ns of lookedUp) walk.delegations.addOpenLookup(ns.data);
 
     const tried = [...new Set(resolvedSets.flat())].slice(0, 4);
 

@@ -29,8 +29,8 @@ const addToSet = (
 };
 
 // What one walk learned about the nameservers it was referred to, so that its
-// failure can be told apart: refused by all of them, or anything less
-// certain, such as a server that was skipped or never resolved.
+// failure can be told apart: refused by all those of the name's own zone, or
+// anything less certain, such as a server that was skipped or never resolved.
 export class DelegationLog {
   // The own zone each queried name was last referred to in this walk.
   private readonly lastZones = new Map<string, string>();
@@ -41,9 +41,12 @@ export class DelegationLog {
   // a retry could not reach one there either.
   private readonly addresses = new Map<string, Set<string>>();
   private readonly refusals = new Set<string>();
-  // Queried names with a nameserver whose address lookup failed for now: its
-  // glue may be stale.
-  private readonly unresolved = new Set<string>();
+  // NS names whose address lookup succeeded, and those where one failed for now
+  // or may still be running. One success is enough: a lookup inside another one
+  // can fail by itself, for example as a circular dependency. A name only in the
+  // latter may have stale glue.
+  private readonly resolvedLookups = new Set<string>();
+  private readonly openLookups = new Set<string>();
 
   addReferral(domain: string, zone: string, hosts: string[]): void {
     if (isOwnZone(domain, zone))
@@ -68,14 +71,20 @@ export class DelegationLog {
     this.refusals.add(REFUSAL_KEY(domain, recordType, address));
   }
 
-  addFailedAddressLookup(domain: string): void {
-    this.unresolved.add(toCanonicalDnsName(domain));
+  // A successful lookup, even one without addresses.
+  addLookup(host: string, addresses: string[]): void {
+    this.resolvedLookups.add(toCanonicalDnsName(host));
+    for (const address of addresses) this.addAddress(host, address);
+  }
+
+  addOpenLookup(host: string): void {
+    this.openLookups.add(toCanonicalDnsName(host));
   }
 
   everyNameserverRefused(domain: string, recordType: RecordType): boolean {
     const name = toCanonicalDnsName(domain);
     const lastZone = this.lastZones.get(name);
-    if (lastZone === undefined || this.unresolved.has(name)) return false;
+    if (lastZone === undefined) return false;
 
     // Deeper zones of the name count too: a walk whose cached servers failed
     // may not be referred to them again.
@@ -90,6 +99,7 @@ export class DelegationLog {
 
       return (
         addresses !== undefined &&
+        (this.resolvedLookups.has(host) || !this.openLookups.has(host)) &&
         [...addresses].every((address) =>
           this.refusals.has(REFUSAL_KEY(domain, recordType, address)),
         )
