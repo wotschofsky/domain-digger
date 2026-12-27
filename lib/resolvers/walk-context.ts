@@ -24,6 +24,7 @@ type SharedState<Response, Result> = {
   remaining: number;
   remainingSteps: number;
   requests: Map<string, Promise<Response>>;
+  refusedNames: Set<string>;
   fallback?: Result;
   timedOut?: true;
 };
@@ -62,6 +63,7 @@ export class WalkContext<Response, Result> {
         remaining: MAX_CANDIDATES_PER_WALK,
         remainingSteps: MAX_CANDIDATES_PER_WALK * MAX_RECURSION_DEPTH,
         requests: new Map(),
+        refusedNames: new Set(),
       },
       0,
       new Set(),
@@ -110,6 +112,11 @@ export class WalkContext<Response, Result> {
 
   get hasStepsLeft(): boolean {
     return this.shared.remainingSteps > 0;
+  }
+
+  // Names some server answered REFUSED for.
+  get refusedNames(): Set<string> {
+    return this.shared.refusedNames;
   }
 
   // Set once the walk's timeout fired: what still runs is leftover work.

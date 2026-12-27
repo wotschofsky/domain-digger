@@ -854,6 +854,8 @@ export class AuthoritativeResolver extends DnsResolver {
       if (verdict.kind === 'rcode-error') {
         failedNameservers.push(`${candidate}: DNS ${verdict.rcode}${retried}`);
 
+        if (verdict.rcode === 'REFUSED') walk.refusedNames.add(wantName);
+
         if (verdict.rcode === 'REFUSED' || verdict.rcode === 'NOTIMP') {
           unsupportedRrsigCount++;
         }
@@ -998,11 +1000,16 @@ export class AuthoritativeResolver extends DnsResolver {
       };
     }
 
+    const wasRefused = walk.refusedNames.has(wantName);
+
     throw new UserFacingError(
       {
-        title: 'Authoritative DNS servers did not answer',
-        description:
-          'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
+        title: wasRefused
+          ? 'An authoritative DNS server refused the query'
+          : 'Authoritative DNS servers did not answer',
+        description: wasRefused
+          ? 'At least one nameserver refused the query. It may not host this DNS zone, or not answer this type of query.'
+          : 'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
         retryable: true,
       },
       {
