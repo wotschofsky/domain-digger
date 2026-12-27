@@ -1,4 +1,5 @@
 import { type RecordType, toCanonicalDnsName } from './base';
+import { DelegationLog } from './delegation-log';
 
 const MAX_RECURSION_DEPTH = 20;
 // Distinct requests per walk, like BIND's max-recursion-queries: depth alone
@@ -24,6 +25,7 @@ type SharedState<Response, Result> = {
   remaining: number;
   remainingSteps: number;
   requests: Map<string, Promise<Response>>;
+  delegations: DelegationLog;
   fallback?: Result;
   timedOut?: true;
 };
@@ -62,6 +64,7 @@ export class WalkContext<Response, Result> {
         remaining: MAX_CANDIDATES_PER_WALK,
         remainingSteps: MAX_CANDIDATES_PER_WALK * MAX_RECURSION_DEPTH,
         requests: new Map(),
+        delegations: new DelegationLog(),
       },
       0,
       new Set(),
@@ -112,6 +115,10 @@ export class WalkContext<Response, Result> {
     return this.shared.remainingSteps > 0;
   }
 
+  get delegations(): DelegationLog {
+    return this.shared.delegations;
+  }
+
   // Set once the walk's timeout fired: what still runs is leftover work.
   get timedOut(): boolean {
     return this.shared.timedOut ?? false;
@@ -160,17 +167,6 @@ export class WalkContext<Response, Result> {
       recordTypes.some((recordType) =>
         this.shared.requests.has(REQUEST_KEY(domain, recordType, nameserver)),
       ),
-    );
-  }
-
-  // The outcome of every request this walk sent for `domain`, of any type.
-  settleRequests(domain: string): Promise<PromiseSettledResult<Response>[]> {
-    const prefix = `${toCanonicalDnsName(domain)} `;
-
-    return Promise.allSettled(
-      [...this.shared.requests]
-        .filter(([key]) => key.startsWith(prefix))
-        .map(([, pending]) => pending),
     );
   }
 

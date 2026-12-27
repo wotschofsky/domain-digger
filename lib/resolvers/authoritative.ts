@@ -69,6 +69,21 @@ const isInBailiwick = (wantName: string, zone: string): boolean =>
 //   addresses. Ask each type's own question where it failed if that shows up.
 const PROBE_TYPE = 'A';
 
+// ICANN suffixes only: a private one (github.io, ...) is often served directly
+// by its owner's servers rather than referred onward.
+const getRegistrableDomain = (domain: string): string | null =>
+  getDomain(toCanonicalDnsName(domain), {
+    allowPrivateDomains: false,
+    validateHostname: false,
+  });
+
+// Whether `zone` belongs to the domain's owner. A root or registry server
+// refusing says nothing about the domain.
+const isOwnZone = (domain: string, zone: string): boolean => {
+  const registrable = getRegistrableDomain(domain);
+  return registrable !== null && isInBailiwick(zone, registrable);
+};
+
 const probesZone = (
   domain: string,
   recordType: RecordType,
@@ -80,13 +95,7 @@ const probesZone = (
   // matters.
   if (recordType === 'DS') return false;
 
-  // ICANN suffixes only: a private one (github.io, ...) is often served
-  // directly by its owner's servers rather than referred onward.
-  const registrable = getDomain(toCanonicalDnsName(domain), {
-    allowPrivateDomains: false,
-    validateHostname: false,
-  });
-
+  const registrable = getRegistrableDomain(domain);
   const cut = toCanonicalDnsName(zone);
   return registrable !== null && (!cut || registrable.endsWith(`.${cut}`));
 };
@@ -751,6 +760,9 @@ export class AuthoritativeResolver extends DnsResolver {
         ...trace,
         `${recordType} ${domain} -> starting at cached delegation ${cached.zone}: ${cached.ips.join(', ')}`,
       ];
+
+      if (isOwnZone(domain, cached.zone))
+        walk.delegations.addCachedDelegation(domain, cached.zone, cached.ips);
     }
 
     const wantName = toCanonicalDnsName(domain);
@@ -853,6 +865,9 @@ export class AuthoritativeResolver extends DnsResolver {
 
       if (verdict.kind === 'rcode-error') {
         failedNameservers.push(`${candidate}: DNS ${verdict.rcode}${retried}`);
+
+        if (verdict.rcode === 'REFUSED')
+          walk.delegations.addRefusal(domain, asked, candidate);
 
         if (verdict.rcode === 'REFUSED' || verdict.rcode === 'NOTIMP') {
           unsupportedRrsigCount++;
@@ -983,7 +998,7 @@ export class AuthoritativeResolver extends DnsResolver {
     // Some servers refuse direct RRSIG queries (REFUSED or NOTIMP, mixed within
     // one delegation): read as empty only for RRSIG when every candidate did.
     // Other types, SERVFAIL/FORMERR, skipped candidates and transport failures
-    // stay retryable errors.
+    // stay errors.
     const allUnsupported =
       unsupportedRrsigCount === candidateNameservers.length;
 
@@ -999,12 +1014,19 @@ export class AuthoritativeResolver extends DnsResolver {
     }
 
     throw new UserFacingError(
-      {
-        title: 'Authoritative DNS servers did not answer',
-        description:
-          'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
-        retryable: true,
-      },
+      walk.delegations.everyNameserverRefused(domain, recordType)
+        ? {
+            title: 'Authoritative DNS servers refused the query',
+            description:
+              'The nameservers this domain is delegated to refuse to answer for it. Its DNS zone is probably not set up there.',
+            retryable: false,
+          }
+        : {
+            title: 'Authoritative DNS servers did not answer',
+            description:
+              'Every available authoritative nameserver failed or returned a retryable DNS error. Please try again shortly.',
+            retryable: true,
+          },
       {
         cause: new Error(
           `All nameservers failed for ${domain} ${recordType}: ${failedNameservers.join('; ')}`,
@@ -1124,6 +1146,16 @@ export class AuthoritativeResolver extends DnsResolver {
         throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
       }
 
+      if (isOwnZone(domain, nextZone)) {
+        walk.delegations.addReferral(
+          domain,
+          nextZone,
+          nsRedirects
+            .filter((ns) => toCanonicalDnsName(ns.name) === nextZone)
+            .map((ns) => ns.data),
+        );
+      }
+
       // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.
       // Out-of-bailiwick glue counts, or bootstrapping goes circular: com's
@@ -1138,6 +1170,9 @@ export class AuthoritativeResolver extends DnsResolver {
           delegatedNsNames.has(toCanonicalDnsName(redirect.name)) &&
           isPublicIp(redirect.data),
       );
+
+      for (const glue of aRedirects)
+        walk.delegations.addAddress(glue.name, glue.data);
 
       if (aRedirects.length) {
         // Four, as for the root and NS lookups: each costs 2s, up to 7s with
@@ -1291,9 +1326,14 @@ export class AuthoritativeResolver extends DnsResolver {
 
         // A records only, so each formats to its IP. The zone's owner sets
         // them, so only public ones count.
-        const ips = resolved.answers
+        const addresses = resolved.answers
           .map((a) => this.formatRecord(a))
-          .filter((ip) => isPublicIp(ip) && !failed.includes(ip));
+          .filter(isPublicIp);
+
+        for (const address of addresses)
+          walk.delegations.addAddress(ns.data, address);
+
+        const ips = addresses.filter((ip) => !failed.includes(ip));
 
         if (!ips.length) throw new Error(`no usable address (${ns.data})`);
 
@@ -1375,22 +1415,6 @@ export class AuthoritativeResolver extends DnsResolver {
     }
   }
 
-  // Whether a failed walk ended at servers that refuse the name, as a provider
-  // does without a zone for it. A timeout or another rcode may pass on a retry.
-  private async wasRefused(walk: Walk, domain: string): Promise<boolean> {
-    const outcomes = await walk.settleRequests(domain);
-
-    const rcodes = outcomes.map((outcome) =>
-      outcome.status === 'fulfilled' ? outcome.value.packet.rcode : undefined,
-    );
-
-    // NOERROR is the parents' referrals.
-    return (
-      rcodes.includes('REFUSED') &&
-      rcodes.every((rcode) => rcode === 'REFUSED' || rcode === 'NOERROR')
-    );
-  }
-
   // Structured rdata for callers like DNSSEC: owned answers, the rcode
   // (NXDOMAIN apart from NODATA), the cut whose servers answered and, with
   // dnssecOk, the covering RRSIGs.
@@ -1401,27 +1425,7 @@ export class AuthoritativeResolver extends DnsResolver {
     const timeoutMs = this.options.timeoutMs ?? WALK_TIMEOUT_MS;
 
     return WalkContext.run<DnsResponse, WalkResult>(
-      async (walk) => {
-        try {
-          return await this.fetchRecordsRaw({ domain, recordType, walk });
-        } catch (error) {
-          if (
-            !(error instanceof UserFacingError) ||
-            !(await this.wasRefused(walk, domain))
-          )
-            throw error;
-
-          throw new UserFacingError(
-            {
-              title: 'Authoritative DNS servers refused the query',
-              description:
-                'The nameservers this domain is delegated to refuse to answer for it. Its DNS zone is probably not set up there.',
-              retryable: false,
-            },
-            { cause: error.cause },
-          );
-        }
-      },
+      (walk) => this.fetchRecordsRaw({ domain, recordType, walk }),
       this.options.fallbackDeadlineMs,
       {
         ms: timeoutMs,

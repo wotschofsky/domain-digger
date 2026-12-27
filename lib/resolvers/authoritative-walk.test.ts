@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { UserFacingError } from '../user-facing-error';
 import {
+  type AuthoritativeRequest,
   AuthoritativeResolver,
   type AuthoritativeUdpTransport,
 } from './authoritative';
@@ -1340,95 +1341,312 @@ describe('AuthoritativeResolver referral probe', () => {
       ),
     ).toHaveLength(1);
   });
+});
 
-  it.each([
-    { glue: ['1.0.0.1', '1.0.0.2'], from: 'glue' },
-    { glue: [], from: 'NS lookups' },
-  ])(
-    'reports a refusal, not an outage, when every delegated server from $from refuses',
-    async ({ glue }) => {
-      const resolver = new AuthoritativeResolver({
-        rootServers: async () => ['192.0.2.1', '192.0.2.2'],
-        udpTransport: async ({ domain, recordType, nameserver }) => {
-          if (!nameserver.startsWith('192.0.2.'))
-            return {
-              ...buildReply(domain, recordType),
-              rcode: 'REFUSED',
-              flag_aa: false,
-            } as DecodedPacket;
+describe('AuthoritativeResolver refusals', () => {
+  const buildFailure = (rcode: string, name: string, type: RecordType) =>
+    ({ ...buildReply(name, type), rcode, flag_aa: false }) as DecodedPacket;
 
-          if (domain === 'ns1.example.net')
-            return buildReply(domain, recordType, [
-              buildAddress(domain, '1.0.0.1'),
-            ]);
+  // Two roots delegate example.com to `hosts`, the first at 1.0.0.1 and the
+  // second at 1.0.0.2, which refuse every query. `override` replaces replies.
+  const lookUpRefused = async ({
+    name = 'example.com',
+    hosts = ['ns1.example.net', 'ns2.example.net'],
+    glue = [],
+    recordType = 'TXT',
+    fallbackDeadlineMs,
+    override,
+  }: {
+    name?: string;
+    hosts?: string[];
+    glue?: string[];
+    recordType?: RecordType;
+    fallbackDeadlineMs?: number;
+    override?: (request: AuthoritativeRequest) => DecodedPacket | undefined;
+  }) => {
+    const udpTransport = vi.fn<AuthoritativeUdpTransport>(async (request) => {
+      const { domain, nameserver } = request;
+      const reply = override?.(request);
+      if (reply) return reply;
 
-          if (domain === 'ns2.example.net')
-            return buildReply(domain, recordType, [
-              buildAddress(domain, '1.0.0.2'),
-            ]);
+      if (!nameserver.startsWith('192.0.2.'))
+        return buildFailure('REFUSED', domain, request.recordType);
 
-          return buildReferral(
-            domain,
-            recordType,
-            'example.com',
-            ['ns1.example.net', 'ns2.example.net'],
-            glue,
-          );
+      if (hosts.includes(domain))
+        return buildReply(domain, request.recordType, [
+          buildAddress(domain, `1.0.0.${hosts.indexOf(domain) + 1}`),
+        ]);
+
+      return buildReferral(
+        domain,
+        request.recordType,
+        'example.com',
+        hosts,
+        glue,
+      );
+    });
+
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1', '192.0.2.2'],
+      udpTransport,
+      fallbackDeadlineMs,
+    });
+
+    const error = await resolver
+      .resolveRecordType(name, recordType)
+      .catch((reason: unknown) => reason);
+
+    return {
+      error,
+      asked: udpTransport.mock.calls.map(([request]) => request.nameserver),
+    };
+  };
+
+  it.each<[string, Parameters<typeof lookUpRefused>[0]]>([
+    ['glue', { glue: ['1.0.0.1', '1.0.0.2'] }],
+    ['NS lookups', {}],
+    ['glue for one and an NS lookup for the other', { glue: ['1.0.0.1'] }],
+    [
+      'glue while a root server is down',
+      {
+        glue: ['1.0.0.1', '1.0.0.2'],
+        override: ({ nameserver }) => {
+          if (nameserver === '192.0.2.2') throw new Error('timeout');
+          return undefined;
         },
-      });
+      },
+    ],
+  ])(
+    'is not retryable when both nameservers, known from %s, refuse',
+    async (_, setup) => {
+      const { error, asked } = await lookUpRefused(setup);
 
-      await expect(
-        resolver.resolveRecordType('example.com', 'TXT'),
-      ).rejects.toMatchObject({
+      expect(error).toMatchObject({
         payload: {
           title: 'Authoritative DNS servers refused the query',
           retryable: false,
         },
       });
 
-      const ns = await resolver.resolveRecordType('example.com', 'NS');
-
-      expect(ns.records.map((record) => record.data)).toEqual([
-        'ns1.example.net',
-        'ns2.example.net',
-      ]);
+      expect(asked).toEqual(expect.arrayContaining(['1.0.0.1', '1.0.0.2']));
     },
   );
 
-  it.each(['SERVFAIL', 'timeout'])(
-    'stays retryable when one delegated server refuses and the other fails with %s',
-    async (failure) => {
-      const resolver = new AuthoritativeResolver({
-        rootServers: async () => ['192.0.2.1'],
-        udpTransport: async ({ domain, recordType, nameserver }) => {
-          if (nameserver === '192.0.2.1')
-            return buildReferral(
+  it.each<[string, Parameters<typeof lookUpRefused>[0]]>([
+    [
+      'the other nameserver answers SERVFAIL',
+      {
+        override: ({ domain, recordType, nameserver }) =>
+          nameserver === '1.0.0.2'
+            ? buildFailure('SERVFAIL', domain, recordType)
+            : undefined,
+      },
+    ],
+    [
+      'the other nameserver times out',
+      {
+        override: ({ nameserver }) => {
+          if (nameserver === '1.0.0.2') throw new Error('timeout');
+          return undefined;
+        },
+      },
+    ],
+    [
+      'the other nameserver is lame',
+      {
+        override: ({ domain, recordType, nameserver }) =>
+          nameserver === '1.0.0.2'
+            ? buildFailure('NOERROR', domain, recordType)
+            : undefined,
+      },
+    ],
+    [
+      "the other nameserver's address lookup fails",
+      {
+        override: ({ domain, recordType }) =>
+          domain === 'ns2.example.net'
+            ? buildFailure('SERVFAIL', domain, recordType)
+            : undefined,
+      },
+    ],
+    [
+      'the other nameserver has no glue and its address lookup fails',
+      {
+        glue: ['1.0.0.1'],
+        override: ({ domain, recordType }) =>
+          domain === 'ns2.example.net'
+            ? buildFailure('SERVFAIL', domain, recordType)
+            : undefined,
+      },
+    ],
+    [
+      'the other nameserver is skipped at the deadline',
+      {
+        hosts: ['ns1.example.com', 'ns2.example.com'],
+        glue: ['1.0.0.1', '1.0.0.2'],
+        fallbackDeadlineMs: 0,
+      },
+    ],
+    [
+      'only a root server refuses and no nameserver address resolves',
+      {
+        override: ({ domain, recordType, nameserver }) => {
+          if (domain !== 'example.com')
+            return buildFailure('SERVFAIL', domain, recordType);
+
+          return nameserver === '192.0.2.1'
+            ? buildFailure('REFUSED', domain, recordType)
+            : undefined;
+        },
+      },
+    ],
+    [
+      'every root server refuses',
+      {
+        override: ({ domain, recordType }) =>
+          buildFailure('REFUSED', domain, recordType),
+      },
+    ],
+  ])('stays retryable when %s', async (_, setup) => {
+    const { error } = await lookUpRefused(setup);
+
+    expect(error).toMatchObject({
+      payload: {
+        title: 'Authoritative DNS servers did not answer',
+        retryable: true,
+      },
+    });
+  });
+
+  it('judges a subdomain by the servers it is delegated to, not by its parent zone', async () => {
+    const { error } = await lookUpRefused({
+      name: 'www.example.com',
+      glue: ['1.0.0.1', '1.0.0.2'],
+      override: ({ domain, recordType, nameserver }) =>
+        nameserver === '1.0.0.1' || nameserver === '1.0.0.2'
+          ? buildReferral(
               domain,
               recordType,
-              'example.com',
-              ['ns1.example.com', 'ns2.example.com'],
-              ['1.0.0.1', '1.0.0.2'],
-            );
+              'www.example.com',
+              ['ns3.example.net'],
+              ['1.0.0.3'],
+            )
+          : undefined,
+    });
 
-          if (nameserver === '1.0.0.2' && failure === 'timeout')
-            throw new Error('timeout');
+    expect(error).toMatchObject({ payload: { retryable: false } });
+  });
 
-          return {
-            ...buildReply(domain, recordType),
-            rcode: nameserver === '1.0.0.1' ? 'REFUSED' : 'SERVFAIL',
-            flag_aa: false,
-          } as DecodedPacket;
-        },
-      });
+  it("ignores a parent zone's nameservers listed in the same referral", async () => {
+    const { error } = await lookUpRefused({
+      override: ({ domain, recordType, nameserver }) => {
+        if (!nameserver.startsWith('192.0.2.')) return undefined;
 
-      await expect(
-        resolver.resolveRecordType('example.com', 'TXT'),
-      ).rejects.toMatchObject({
-        payload: {
-          title: 'Authoritative DNS servers did not answer',
-          retryable: true,
-        },
-      });
-    },
-  );
+        const referral = buildReferral(
+          domain,
+          recordType,
+          'example.com',
+          ['ns1.example.com'],
+          ['1.0.0.1'],
+        );
+
+        referral.authorities?.push({
+          name: 'com',
+          type: 'NS',
+          ttl: 300,
+          data: 'ns.registry.example',
+        });
+
+        return referral;
+      },
+    });
+
+    expect(error).toMatchObject({ payload: { retryable: false } });
+  });
+
+  it('stays retryable when a cached nameserver address fails and is gone from the next referral', async () => {
+    let glue = ['1.0.0.1', '1.0.0.2'];
+
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1'],
+      udpTransport: async ({ domain, recordType, nameserver }) => {
+        if (nameserver === '192.0.2.1')
+          return buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            glue.map(() => 'ns1.example.com'),
+            glue,
+          );
+
+        if (recordType === 'A')
+          return buildReply(domain, recordType, [buildAddress(domain)]);
+
+        return buildFailure(
+          nameserver === '1.0.0.1' ? 'REFUSED' : 'SERVFAIL',
+          domain,
+          recordType,
+        );
+      },
+    });
+
+    await resolver.resolveRecordType('example.com', 'A');
+    glue = ['1.0.0.1'];
+
+    // The re-walk asks its own question, so it gets the new referral.
+    await expect(
+      resolver.resolveRecordType('example.com', 'TXT'),
+    ).rejects.toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when only a cached delegation, which may lack nameservers, refuses', async () => {
+    let isRootDown = false;
+
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1'],
+      udpTransport: async ({ domain, recordType, nameserver }) => {
+        if (nameserver === '192.0.2.1')
+          return isRootDown
+            ? buildFailure('SERVFAIL', domain, recordType)
+            : buildReferral(
+                domain,
+                recordType,
+                'example.com',
+                ['ns1.example.com', 'ns2.example.net'],
+                ['1.0.0.1'],
+              );
+
+        return recordType === 'A'
+          ? buildReply(domain, recordType, [buildAddress(domain)])
+          : buildFailure('REFUSED', domain, recordType);
+      },
+    });
+
+    await resolver.resolveRecordType('www.example.com', 'A');
+    isRootDown = true;
+
+    await expect(
+      resolver.resolveRecordType('example.com', 'TXT'),
+    ).rejects.toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when the registry refuses the DS lookup it answers itself', async () => {
+    const { error } = await lookUpRefused({
+      recordType: 'DS',
+      override: ({ domain, recordType, nameserver }) => {
+        if (nameserver.startsWith('192.0.2.'))
+          return buildReferral(
+            domain,
+            recordType,
+            'com',
+            ['ns1.example.net'],
+            ['1.0.0.1'],
+          );
+
+        return undefined;
+      },
+    });
+
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
 });

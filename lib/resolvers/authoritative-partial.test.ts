@@ -42,7 +42,7 @@ describe('AuthoritativeResolver partial results', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the A records and fails only the refused PTR lookup: not retryable, logged as a warning', async () => {
+  it('keeps the A records and fails only the refused PTR lookup: retryable, logged as a warning', async () => {
     const logWarn = vi.spyOn(log, 'warn').mockImplementation(() => {});
     const logError = vi.spyOn(log, 'error').mockImplementation(() => {});
 
@@ -64,7 +64,7 @@ describe('AuthoritativeResolver partial results', () => {
 
     expect(result.PTR).toMatchObject({
       records: [],
-      error: { retryable: false },
+      error: { retryable: true },
     });
 
     expect(result.PTR.error?.title).toBeTruthy();
@@ -80,7 +80,7 @@ describe('AuthoritativeResolver partial results', () => {
         domain: 'example.com',
         recordType: 'PTR',
         error: expect.objectContaining({
-          message: 'Authoritative DNS servers refused the query',
+          message: 'Authoritative DNS servers did not answer',
           stack: expect.any(String),
           cause: expect.stringContaining('192.0.2.1'),
         }),
