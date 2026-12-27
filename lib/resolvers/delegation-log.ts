@@ -1,10 +1,21 @@
-import { type RecordType, toCanonicalDnsName } from './base';
+import { getDomain } from 'tldts';
+
+import { isInBailiwick, type RecordType, toCanonicalDnsName } from './base';
 
 const REFUSAL_KEY = (domain: string, recordType: RecordType, address: string) =>
   `${toCanonicalDnsName(domain)} ${recordType} ${address}`;
 
-const ZONE_KEY = (domain: string, zone: string) =>
-  `${toCanonicalDnsName(domain)} ${zone}`;
+// Whether `zone` belongs to the domain's owner. A root or registry server
+// refusing says nothing about the domain, nor does one of a private suffix
+// (uk.com, github.io, ...).
+const isOwnZone = (domain: string, zone: string): boolean => {
+  const registrable = getDomain(toCanonicalDnsName(domain), {
+    allowPrivateDomains: true,
+    validateHostname: false,
+  });
+
+  return registrable !== null && isInBailiwick(zone, registrable);
+};
 
 const addToSet = (
   sets: Map<string, Set<string>>,
@@ -17,14 +28,14 @@ const addToSet = (
   sets.set(key, set);
 };
 
-// What one walk learned about the nameservers of the names it asked for, so
-// that its failure can be told apart: refused by all of them, or anything less
+// What one walk learned about the nameservers of its names' own zones, so that
+// its failure can be told apart: refused by all of them, or anything less
 // certain, such as a server that was skipped or never resolved.
 export class DelegationLog {
-  // The zone each queried name was last referred to in this walk.
-  private readonly zones = new Map<string, string>();
-  // NS names per queried name and zone, from every referral: parent servers may
-  // disagree.
+  // The own zone each queried name was last referred to in this walk.
+  private readonly lastZones = new Map<string, string>();
+  // NS names per zone, from every referral and whatever name it was for: parent
+  // servers may disagree.
   private readonly hosts = new Map<string, Set<string>>();
   // Per NS name. IPv4 only: the resolver never asks a nameserver over IPv6, so
   // a retry could not reach one there either.
@@ -32,16 +43,19 @@ export class DelegationLog {
   private readonly refusals = new Set<string>();
 
   addReferral(domain: string, zone: string, hosts: string[]): void {
-    this.zones.set(toCanonicalDnsName(domain), zone);
+    if (!isOwnZone(domain, zone)) return;
 
-    addToSet(this.hosts, ZONE_KEY(domain, zone), hosts.map(toCanonicalDnsName));
+    this.lastZones.set(toCanonicalDnsName(domain), zone);
+    addToSet(this.hosts, zone, hosts.map(toCanonicalDnsName));
   }
 
   // A cached delegation has lost its NS names, so each address stands in for
   // one: the next referral may no longer list an address that failed here. It
   // may lack servers, so it is no referral and proves no refusal by itself.
   addCachedDelegation(domain: string, zone: string, addresses: string[]): void {
-    addToSet(this.hosts, ZONE_KEY(domain, zone), addresses);
+    if (!isOwnZone(domain, zone)) return;
+
+    addToSet(this.hosts, zone, addresses);
     for (const address of addresses) this.addAddress(address, address);
   }
 
@@ -54,12 +68,19 @@ export class DelegationLog {
   }
 
   everyNameserverRefused(domain: string, recordType: RecordType): boolean {
-    const zone = this.zones.get(toCanonicalDnsName(domain));
-    if (zone === undefined) return false;
+    const name = toCanonicalDnsName(domain);
+    const lastZone = this.lastZones.get(name);
+    if (lastZone === undefined) return false;
 
-    const hosts = this.hosts.get(ZONE_KEY(domain, zone)) ?? [];
+    // Deeper zones of the name count too: a walk whose cached servers failed
+    // may not be referred to them again.
+    const hosts = [...this.hosts]
+      .filter(
+        ([zone]) => isInBailiwick(name, zone) && isInBailiwick(zone, lastZone),
+      )
+      .flatMap(([, zoneHosts]) => [...zoneHosts]);
 
-    return [...hosts].every((host) => {
+    return hosts.every((host) => {
       const addresses = this.addresses.get(host);
 
       return (

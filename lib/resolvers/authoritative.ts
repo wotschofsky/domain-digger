@@ -19,6 +19,7 @@ import { retry } from '@/lib/utils';
 import { UserFacingError } from '../user-facing-error';
 import {
   DnsResolver,
+  isInBailiwick,
   type RawRecord,
   type RecordType,
   type ResolverResponse,
@@ -53,11 +54,6 @@ const buildEdnsOptRecord = (dnssecOk: boolean) => ({
   options: [],
 });
 
-// Rejects an upward referral to the root ('' never matches) and NS for a
-// foreign zone, which must not steer the walk.
-const isInBailiwick = (wantName: string, zone: string): boolean =>
-  wantName === zone || wantName.endsWith(`.${zone}`);
-
 // Walks share one probe per name and server at public suffixes (root, TLDs):
 // - Their servers normally refer names at or below the registrable domain
 //   onward, whatever the type but DS (see probesZone).
@@ -68,21 +64,6 @@ const isInBailiwick = (wantName: string, zone: string): boolean =>
 //   all, and all follow its one referral to the same first four glue
 //   addresses. Ask each type's own question where it failed if that shows up.
 const PROBE_TYPE = 'A';
-
-// ICANN suffixes only: a private one (github.io, ...) is often served directly
-// by its owner's servers rather than referred onward.
-const getRegistrableDomain = (domain: string): string | null =>
-  getDomain(toCanonicalDnsName(domain), {
-    allowPrivateDomains: false,
-    validateHostname: false,
-  });
-
-// Whether `zone` belongs to the domain's owner. A root or registry server
-// refusing says nothing about the domain.
-const isOwnZone = (domain: string, zone: string): boolean => {
-  const registrable = getRegistrableDomain(domain);
-  return registrable !== null && isInBailiwick(zone, registrable);
-};
 
 const probesZone = (
   domain: string,
@@ -95,7 +76,13 @@ const probesZone = (
   // matters.
   if (recordType === 'DS') return false;
 
-  const registrable = getRegistrableDomain(domain);
+  // ICANN suffixes only: a private one (github.io, ...) is often served
+  // directly by its owner's servers rather than referred onward.
+  const registrable = getDomain(toCanonicalDnsName(domain), {
+    allowPrivateDomains: false,
+    validateHostname: false,
+  });
+
   const cut = toCanonicalDnsName(zone);
   return registrable !== null && (!cut || registrable.endsWith(`.${cut}`));
 };
@@ -761,8 +748,7 @@ export class AuthoritativeResolver extends DnsResolver {
         `${recordType} ${domain} -> starting at cached delegation ${cached.zone}: ${cached.ips.join(', ')}`,
       ];
 
-      if (isOwnZone(domain, cached.zone))
-        walk.delegations.addCachedDelegation(domain, cached.zone, cached.ips);
+      walk.delegations.addCachedDelegation(domain, cached.zone, cached.ips);
     }
 
     const wantName = toCanonicalDnsName(domain);
@@ -1018,7 +1004,7 @@ export class AuthoritativeResolver extends DnsResolver {
         ? {
             title: 'Authoritative DNS servers refused the query',
             description:
-              'The nameservers this domain is delegated to refuse to answer for it. Its DNS zone is probably not set up there.',
+              'The nameservers responsible for this name refuse to answer. Usually that means its DNS zone is not set up there.',
             retryable: false,
           }
         : {
@@ -1146,15 +1132,13 @@ export class AuthoritativeResolver extends DnsResolver {
         throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
       }
 
-      if (isOwnZone(domain, nextZone)) {
-        walk.delegations.addReferral(
-          domain,
-          nextZone,
-          nsRedirects
-            .filter((ns) => toCanonicalDnsName(ns.name) === nextZone)
-            .map((ns) => ns.data),
-        );
-      }
+      walk.delegations.addReferral(
+        domain,
+        nextZone,
+        nsRedirects
+          .filter((ns) => toCanonicalDnsName(ns.name) === nextZone)
+          .map((ns) => ns.data),
+      );
 
       // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.

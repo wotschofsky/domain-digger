@@ -13,6 +13,11 @@ export type RecordType = (typeof ALL_RECORD_TYPES)[number];
 export const toCanonicalDnsName = (name: string): string =>
   name.replace(/\.$/, '').toLowerCase();
 
+// Rejects an upward referral to the root ('' never matches) and NS for a
+// foreign zone, which must not steer a walk. Takes canonical names.
+export const isInBailiwick = (wantName: string, zone: string): boolean =>
+  wantName === zone || wantName.endsWith(`.${zone}`);
+
 export type RawRecord = {
   name: string;
   type: RecordType;
@@ -56,7 +61,15 @@ export abstract class DnsResolver {
       types.map((type) => this.resolveRecordType(domain, type)),
     );
 
-    const firstFailure = results.find((result) => result.status === 'rejected');
+    const failures = results.filter((result) => result.status === 'rejected');
+
+    // A permanent failure of one type must not hide that a retry may resolve
+    // another.
+    const failure =
+      failures.find(
+        ({ reason }) =>
+          !(reason instanceof UserFacingError) || reason.payload.retryable,
+      ) ?? failures[0];
 
     const hasRecords = results.some(
       (result) =>
@@ -66,7 +79,7 @@ export abstract class DnsResolver {
     // Empty successful types must not turn an entirely unusable lookup into
     // a misleading "no records" page (e.g. a broken DNSSEC chain or Route 53
     // delegation).
-    if (firstFailure && !hasRecords) throw firstFailure.reason;
+    if (failure && !hasRecords) throw failure.reason;
 
     const response: ResolverMultiResponse = {};
 

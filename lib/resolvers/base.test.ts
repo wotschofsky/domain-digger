@@ -144,6 +144,21 @@ describe('DnsResolver', () => {
       ).rejects.toBe(first);
     });
 
+    it('throws a retryable failure over an earlier permanent one', async () => {
+      const permanent = new UserFacingError({ ...refused, retryable: false });
+      const temporary = new UserFacingError(refused);
+
+      const resolver = new FakeResolver({
+        A: [],
+        PTR: permanent,
+        TXT: temporary,
+      });
+
+      await expect(
+        resolver.resolveRecordTypes('example.com', ['A', 'PTR', 'TXT']),
+      ).rejects.toBe(temporary);
+    });
+
     it('throws when the only successes are empty, instead of reporting no records', async () => {
       const failure = new UserFacingError(refused);
       const resolver = new FakeResolver({ A: failure, AAAA: [] });

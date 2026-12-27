@@ -1564,6 +1564,32 @@ describe('AuthoritativeResolver refusals', () => {
     expect(error).toMatchObject({ payload: { retryable: false } });
   });
 
+  it('is not retryable when the servers of a cached delegation refuse and a new referral confirms them', async () => {
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1'],
+      udpTransport: async ({ domain, recordType, nameserver }) => {
+        if (nameserver === '192.0.2.1')
+          return buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            ['ns1.example.com'],
+            ['1.0.0.1'],
+          );
+
+        return recordType === 'A'
+          ? buildReply(domain, recordType, [buildAddress(domain)])
+          : buildFailure('REFUSED', domain, recordType);
+      },
+    });
+
+    await resolver.resolveRecordType('example.com', 'A');
+
+    await expect(
+      resolver.resolveRecordType('example.com', 'TXT'),
+    ).rejects.toMatchObject({ payload: { retryable: false } });
+  });
+
   it('stays retryable when a cached nameserver address fails and is gone from the next referral', async () => {
     let glue = ['1.0.0.1', '1.0.0.2'];
 
@@ -1627,6 +1653,85 @@ describe('AuthoritativeResolver refusals', () => {
 
     await expect(
       resolver.resolveRecordType('example.com', 'TXT'),
+    ).rejects.toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when resolving a nameserver reveals another one that was never asked', async () => {
+    const { error, asked } = await lookUpRefused({
+      hosts: ['ns1.example.com'],
+      override: ({ domain, recordType, nameserver }) => {
+        if (domain !== 'ns1.example.com') return undefined;
+
+        return nameserver === '1.0.0.2'
+          ? buildReply(domain, recordType, [buildAddress(domain, '1.0.0.1')])
+          : buildReferral(
+              domain,
+              recordType,
+              'example.com',
+              ['ns2.example.com'],
+              ['1.0.0.2'],
+            );
+      },
+    });
+
+    expect(asked).toContain('1.0.0.1');
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when a registry on a private suffix refuses', async () => {
+    const { error } = await lookUpRefused({
+      name: 'example.uk.com',
+      override: ({ domain, recordType, nameserver }) =>
+        nameserver.startsWith('192.0.2.')
+          ? buildReferral(
+              domain,
+              recordType,
+              'uk.com',
+              ['ns1.example.net'],
+              ['1.0.0.1'],
+            )
+          : undefined,
+    });
+
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when the cached servers of a subdomain fail and its parent zone then refuses', async () => {
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1'],
+      udpTransport: async ({ domain, recordType, nameserver }) => {
+        if (nameserver === '192.0.2.1')
+          return buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            ['ns1.example.com'],
+            ['1.0.0.1'],
+          );
+
+        if (recordType !== 'A')
+          return buildFailure(
+            nameserver === '1.0.0.1' ? 'REFUSED' : 'SERVFAIL',
+            domain,
+            recordType,
+          );
+
+        return nameserver === '1.0.0.1'
+          ? buildReferral(
+              domain,
+              recordType,
+              'www.example.com',
+              ['ns1.www.example.com'],
+              ['1.0.0.3'],
+            )
+          : buildReply(domain, recordType, [buildAddress(domain)]);
+      },
+    });
+
+    await resolver.resolveRecordType('www.example.com', 'A');
+
+    await expect(
+      resolver.resolveRecordType('www.example.com', 'TXT'),
     ).rejects.toMatchObject({ payload: { retryable: true } });
   });
 

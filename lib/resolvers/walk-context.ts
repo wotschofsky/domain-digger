@@ -32,8 +32,9 @@ type SharedState<Response, Result> = {
 
 // One top-level walk, seen through immutable per-branch contexts:
 // - Every branch (referrals, glueless sub-lookups) shares the deadline,
-//   budgets, sent requests and fallback, so no delegation level stacks a fresh
-//   allowance. Depth and ancestry are per branch; deeper steps derive new ones.
+//   budgets, sent requests, delegation log and fallback, so no delegation level
+//   stacks a fresh allowance. Depth and ancestry are per branch; deeper steps
+//   derive new ones.
 // - Reusing a sent request, a rejection included, costs no slot or packets.
 // - A new walk gets fresh budgets and can retry rejected requests (transport
 //   failures); the resolver keeps resolved ones cached, rcode failures too.
