@@ -163,6 +163,17 @@ export class WalkContext<Response, Result> {
     );
   }
 
+  // The outcome of every request this walk sent for `domain`, of any type.
+  settleRequests(domain: string): Promise<PromiseSettledResult<Response>[]> {
+    const prefix = `${toCanonicalDnsName(domain)} `;
+
+    return Promise.allSettled(
+      [...this.shared.requests]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([, pending]) => pending),
+    );
+  }
+
   // Same depth, but the request joins this branch's ancestry, so sending it
   // again below is a 'loop'.
   continueFrom(

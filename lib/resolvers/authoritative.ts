@@ -1375,6 +1375,22 @@ export class AuthoritativeResolver extends DnsResolver {
     }
   }
 
+  // Whether a failed walk ended at servers that refuse the name, as a provider
+  // does without a zone for it. A timeout or another rcode may pass on a retry.
+  private async wasRefused(walk: Walk, domain: string): Promise<boolean> {
+    const outcomes = await walk.settleRequests(domain);
+
+    const rcodes = outcomes.map((outcome) =>
+      outcome.status === 'fulfilled' ? outcome.value.packet.rcode : undefined,
+    );
+
+    // NOERROR is the parents' referrals.
+    return (
+      rcodes.includes('REFUSED') &&
+      rcodes.every((rcode) => rcode === 'REFUSED' || rcode === 'NOERROR')
+    );
+  }
+
   // Structured rdata for callers like DNSSEC: owned answers, the rcode
   // (NXDOMAIN apart from NODATA), the cut whose servers answered and, with
   // dnssecOk, the covering RRSIGs.
@@ -1385,7 +1401,27 @@ export class AuthoritativeResolver extends DnsResolver {
     const timeoutMs = this.options.timeoutMs ?? WALK_TIMEOUT_MS;
 
     return WalkContext.run<DnsResponse, WalkResult>(
-      (walk) => this.fetchRecordsRaw({ domain, recordType, walk }),
+      async (walk) => {
+        try {
+          return await this.fetchRecordsRaw({ domain, recordType, walk });
+        } catch (error) {
+          if (
+            !(error instanceof UserFacingError) ||
+            !(await this.wasRefused(walk, domain))
+          )
+            throw error;
+
+          throw new UserFacingError(
+            {
+              title: 'Authoritative DNS servers refused the query',
+              description:
+                'The nameservers this domain is delegated to refuse to answer for it. Its DNS zone is probably not set up there.',
+              retryable: false,
+            },
+            { cause: error.cause },
+          );
+        }
+      },
       this.options.fallbackDeadlineMs,
       {
         ms: timeoutMs,

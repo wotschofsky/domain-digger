@@ -1340,4 +1340,95 @@ describe('AuthoritativeResolver referral probe', () => {
       ),
     ).toHaveLength(1);
   });
+
+  it.each([
+    { glue: ['1.0.0.1', '1.0.0.2'], from: 'glue' },
+    { glue: [], from: 'NS lookups' },
+  ])(
+    'reports a refusal, not an outage, when every delegated server from $from refuses',
+    async ({ glue }) => {
+      const resolver = new AuthoritativeResolver({
+        rootServers: async () => ['192.0.2.1', '192.0.2.2'],
+        udpTransport: async ({ domain, recordType, nameserver }) => {
+          if (!nameserver.startsWith('192.0.2.'))
+            return {
+              ...buildReply(domain, recordType),
+              rcode: 'REFUSED',
+              flag_aa: false,
+            } as DecodedPacket;
+
+          if (domain === 'ns1.example.net')
+            return buildReply(domain, recordType, [
+              buildAddress(domain, '1.0.0.1'),
+            ]);
+
+          if (domain === 'ns2.example.net')
+            return buildReply(domain, recordType, [
+              buildAddress(domain, '1.0.0.2'),
+            ]);
+
+          return buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            ['ns1.example.net', 'ns2.example.net'],
+            glue,
+          );
+        },
+      });
+
+      await expect(
+        resolver.resolveRecordType('example.com', 'TXT'),
+      ).rejects.toMatchObject({
+        payload: {
+          title: 'Authoritative DNS servers refused the query',
+          retryable: false,
+        },
+      });
+
+      const ns = await resolver.resolveRecordType('example.com', 'NS');
+
+      expect(ns.records.map((record) => record.data)).toEqual([
+        'ns1.example.net',
+        'ns2.example.net',
+      ]);
+    },
+  );
+
+  it.each(['SERVFAIL', 'timeout'])(
+    'stays retryable when one delegated server refuses and the other fails with %s',
+    async (failure) => {
+      const resolver = new AuthoritativeResolver({
+        rootServers: async () => ['192.0.2.1'],
+        udpTransport: async ({ domain, recordType, nameserver }) => {
+          if (nameserver === '192.0.2.1')
+            return buildReferral(
+              domain,
+              recordType,
+              'example.com',
+              ['ns1.example.com', 'ns2.example.com'],
+              ['1.0.0.1', '1.0.0.2'],
+            );
+
+          if (nameserver === '1.0.0.2' && failure === 'timeout')
+            throw new Error('timeout');
+
+          return {
+            ...buildReply(domain, recordType),
+            rcode: nameserver === '1.0.0.1' ? 'REFUSED' : 'SERVFAIL',
+            flag_aa: false,
+          } as DecodedPacket;
+        },
+      });
+
+      await expect(
+        resolver.resolveRecordType('example.com', 'TXT'),
+      ).rejects.toMatchObject({
+        payload: {
+          title: 'Authoritative DNS servers did not answer',
+          retryable: true,
+        },
+      });
+    },
+  );
 });
