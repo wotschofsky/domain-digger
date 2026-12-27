@@ -1896,6 +1896,73 @@ describe('AuthoritativeResolver refusals', () => {
     expect(error).toMatchObject({ payload: { retryable: true } });
   });
 
+  it('stays retryable when a rejected referral lists another nameserver of the deeper zone', async () => {
+    const { error, asked } = await lookUpRefused({
+      name: 'www.sub.example.com',
+      glue: ['1.0.0.1', '1.0.0.2'],
+      override: ({ domain, recordType, nameserver }) => {
+        // Repeats its own zone first, which the walk rejects as a loop.
+        if (nameserver === '1.0.0.1') {
+          const referral = buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            ['ns1.example.net', 'ns.sub.example.com'],
+            ['1.0.0.1', '1.0.0.3'],
+          );
+
+          referral.authorities![1].name = 'sub.example.com';
+          return referral;
+        }
+
+        return nameserver === '1.0.0.2'
+          ? buildReferral(
+              domain,
+              recordType,
+              'sub.example.com',
+              ['ns.sub.example.com'],
+              ['1.0.0.4'],
+            )
+          : undefined;
+      },
+    });
+
+    expect(asked).toContain('1.0.0.4');
+    expect(asked).not.toContain('1.0.0.3');
+    expect(error).toMatchObject({ payload: { retryable: true } });
+  });
+
+  it('stays retryable when a nameserver is named like a cached address', async () => {
+    const resolver = new AuthoritativeResolver({
+      rootServers: async () => ['192.0.2.1'],
+      udpTransport: async ({ domain, recordType, nameserver }) => {
+        if (domain === '1.0.0.1') return buildReply(domain, recordType);
+
+        if (nameserver === '192.0.2.1')
+          return buildReferral(
+            domain,
+            recordType,
+            'example.com',
+            ['ns1.example.com', 'ns2.example.com'],
+            ['1.0.0.1', '1.0.0.2'],
+          );
+
+        if (domain === 'example.com')
+          return buildReply(domain, recordType, [buildAddress(domain)]);
+
+        return nameserver === '1.0.0.1'
+          ? buildFailure('REFUSED', domain, recordType)
+          : buildReferral(domain, recordType, 'sub.example.com', ['1.0.0.1']);
+      },
+    });
+
+    await resolver.resolveRecordType('example.com', 'A');
+
+    await expect(
+      resolver.resolveRecordType('www.sub.example.com', 'TXT'),
+    ).rejects.toMatchObject({ payload: { retryable: true } });
+  });
+
   it('stays retryable when the nameservers also refuse the lookups of their own addresses', async () => {
     const { error } = await lookUpRefused({
       glue: ['1.0.0.1', '1.0.0.2'],

@@ -1126,14 +1126,6 @@ export class AuthoritativeResolver extends DnsResolver {
       const currentZone = toCanonicalDnsName(zone);
       const nextZone = toCanonicalDnsName(nsRedirects[0].name);
 
-      // A referral must descend: repeating a cut, even with other servers, or
-      // going up cannot resolve the query.
-      if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
-        throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
-      }
-
-      walk.delegations.addReferral(domain, nextZone, nsRedirects);
-
       // Glue counts only for a delegated NS host and a public IP, the SSRF
       // boundary: whoever can inject glue already controls the zone it steers.
       // Out-of-bailiwick glue counts, or bootstrapping goes circular: com's
@@ -1149,8 +1141,19 @@ export class AuthoritativeResolver extends DnsResolver {
           isPublicIp(redirect.data),
       );
 
+      // Logged even if rejected below: it may be the only one to list some
+      // nameserver of a deeper zone.
+      walk.delegations.addNameservers(nsRedirects);
       for (const glue of aRedirects)
         walk.delegations.addAddress(glue.name, glue.data);
+
+      // A referral must descend: repeating a cut, even with other servers, or
+      // going up cannot resolve the query.
+      if (currentZone && !nextZone.endsWith(`.${currentZone}`)) {
+        throw new Error(`DNS referral loop detected: ${zone} -> ${nextZone}`);
+      }
+
+      walk.delegations.enterZone(domain, nextZone);
 
       if (aRedirects.length) {
         // Four, as for the root and NS lookups: each costs 2s, up to 7s with

@@ -48,15 +48,14 @@ export class DelegationLog {
   private readonly startedLookups = new Set<string>();
   private readonly resolvedLookups = new Set<string>();
 
-  // `nameservers` may include ones of zones above or below `zone`.
-  addReferral(
-    domain: string,
-    zone: string,
-    nameservers: { name: string; data: string }[],
-  ): void {
+  // The walk follows a referral to `zone`.
+  enterZone(domain: string, zone: string): void {
     if (isOwnZone(domain, zone))
       this.lastZones.set(toCanonicalDnsName(domain), zone);
+  }
 
+  // NS records of one referral, possibly of several zones.
+  addNameservers(nameservers: { name: string; data: string }[]): void {
     for (const { name, data } of nameservers)
       addToSet(this.hosts, toCanonicalDnsName(name), [
         toCanonicalDnsName(data),
@@ -67,8 +66,12 @@ export class DelegationLog {
   // one: the next referral may no longer list an address that failed here. It
   // may lack servers, so it is no referral and proves no refusal by itself.
   addCachedDelegation(zone: string, addresses: string[]): void {
-    addToSet(this.hosts, zone, addresses);
-    for (const address of addresses) this.addAddress(address, address);
+    for (const address of addresses) {
+      // Not the bare address: an NS record may wrongly name one.
+      const host = `cached ${address}`;
+      addToSet(this.hosts, zone, [host]);
+      this.addAddress(host, address);
+    }
   }
 
   addAddress(host: string, address: string): void {
@@ -94,8 +97,8 @@ export class DelegationLog {
     const lastZone = this.lastZones.get(name);
     if (lastZone === undefined) return false;
 
-    // Deeper zones of the name count too: a walk whose cached servers failed
-    // may not be referred to them again.
+    // Deeper zones of the name count too: a referral may list several zones,
+    // and a walk whose cached servers failed may not be referred to them again.
     const hosts = [...this.hosts]
       .filter(
         ([zone]) => isInBailiwick(name, zone) && isInBailiwick(zone, lastZone),
