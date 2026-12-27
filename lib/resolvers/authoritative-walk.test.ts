@@ -1445,6 +1445,29 @@ describe('AuthoritativeResolver refusals', () => {
       },
     ],
     [
+      'the other nameserver answers an extended code whose lower bits read REFUSED',
+      {
+        override: ({ domain, recordType, nameserver }) =>
+          nameserver === '1.0.0.2'
+            ? {
+                ...buildFailure('REFUSED', domain, recordType),
+                additionals: [
+                  {
+                    type: 'OPT',
+                    name: '.',
+                    udpPayloadSize: 1232,
+                    extendedRcode: 240,
+                    ednsVersion: 0,
+                    flags: 0,
+                    flag_do: false,
+                    options: [],
+                  },
+                ],
+              }
+            : undefined,
+      },
+    ],
+    [
       'the other nameserver times out',
       {
         override: ({ nameserver }) => {
@@ -1896,41 +1919,47 @@ describe('AuthoritativeResolver refusals', () => {
     expect(error).toMatchObject({ payload: { retryable: true } });
   });
 
-  it('stays retryable when a rejected referral lists another nameserver of the deeper zone', async () => {
-    const { error, asked } = await lookUpRefused({
-      name: 'www.sub.example.com',
-      glue: ['1.0.0.1', '1.0.0.2'],
-      override: ({ domain, recordType, nameserver }) => {
-        // Repeats its own zone first, which the walk rejects as a loop.
-        if (nameserver === '1.0.0.1') {
-          const referral = buildReferral(
-            domain,
-            recordType,
-            'example.com',
-            ['ns1.example.net', 'ns.sub.example.com'],
-            ['1.0.0.1', '1.0.0.3'],
-          );
-
-          referral.authorities![1].name = 'sub.example.com';
-          return referral;
-        }
-
-        return nameserver === '1.0.0.2'
-          ? buildReferral(
+  it.each([
+    ['another nameserver', 'ns2.sub.example.com'],
+    ['another address of the nameserver', 'ns1.sub.example.com'],
+  ])(
+    'stays retryable when a rejected referral lists %s of the deeper zone',
+    async (_, host) => {
+      const { error, asked } = await lookUpRefused({
+        name: 'www.sub.example.com',
+        glue: ['1.0.0.1', '1.0.0.2'],
+        override: ({ domain, recordType, nameserver }) => {
+          // Repeats its own zone first, which the walk rejects as a loop.
+          if (nameserver === '1.0.0.1') {
+            const referral = buildReferral(
               domain,
               recordType,
-              'sub.example.com',
-              ['ns.sub.example.com'],
-              ['1.0.0.4'],
-            )
-          : undefined;
-      },
-    });
+              'example.com',
+              ['ns1.example.net', host],
+              ['1.0.0.1', '1.0.0.3'],
+            );
 
-    expect(asked).toContain('1.0.0.4');
-    expect(asked).not.toContain('1.0.0.3');
-    expect(error).toMatchObject({ payload: { retryable: true } });
-  });
+            referral.authorities![1].name = 'sub.example.com';
+            return referral;
+          }
+
+          return nameserver === '1.0.0.2'
+            ? buildReferral(
+                domain,
+                recordType,
+                'sub.example.com',
+                ['ns1.sub.example.com'],
+                ['1.0.0.4'],
+              )
+            : undefined;
+        },
+      });
+
+      expect(asked).toContain('1.0.0.4');
+      expect(asked).not.toContain('1.0.0.3');
+      expect(error).toMatchObject({ payload: { retryable: true } });
+    },
+  );
 
   it('stays retryable when a nameserver is named like a cached address', async () => {
     const resolver = new AuthoritativeResolver({

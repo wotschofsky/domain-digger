@@ -20,19 +20,17 @@ const isOwnZone = (domain: string, zone: string): boolean => {
 const addToSet = (
   sets: Map<string, Set<string>>,
   key: string,
-  values: string[],
+  value: string,
 ): void => {
   const set = sets.get(key) ?? new Set();
-  for (const value of values) set.add(value);
-
-  sets.set(key, set);
+  sets.set(key, set.add(value));
 };
 
 // What one walk learned about the nameservers it was referred to, so that its
 // failure can be told apart: refused by all those of the name's own zone, or
 // anything less certain, such as a server that was skipped or never resolved.
 export class DelegationLog {
-  // The own zone each queried name was last referred to in this walk.
+  // The own zone this walk last followed a referral to, per queried name.
   private readonly lastZones = new Map<string, string>();
   // NS names per zone, from every referral and whatever name it was for: parent
   // servers may disagree.
@@ -40,6 +38,8 @@ export class DelegationLog {
   // Per NS name. IPv4 only: the resolver never asks a nameserver over IPv6, so
   // a retry could not reach one there either.
   private readonly addresses = new Map<string, Set<string>>();
+  // Per zone: a cached delegation has lost its NS names.
+  private readonly cachedAddresses = new Map<string, Set<string>>();
   private readonly refusals = new Set<string>();
   // NS names whose address was looked up, and those where a lookup succeeded. A
   // name only in the former may have stale glue, whether its lookup failed or
@@ -57,25 +57,19 @@ export class DelegationLog {
   // NS records of one referral, possibly of several zones.
   addNameservers(nameservers: { name: string; data: string }[]): void {
     for (const { name, data } of nameservers)
-      addToSet(this.hosts, toCanonicalDnsName(name), [
-        toCanonicalDnsName(data),
-      ]);
+      addToSet(this.hosts, toCanonicalDnsName(name), toCanonicalDnsName(data));
   }
 
-  // A cached delegation has lost its NS names, so each address stands in for
-  // one: the next referral may no longer list an address that failed here. It
-  // may lack servers, so it is no referral and proves no refusal by itself.
+  // These must have refused too: the next referral may no longer list an address
+  // that failed here. They may lack servers, so they are no referral and prove
+  // no refusal by themselves.
   addCachedDelegation(zone: string, addresses: string[]): void {
-    for (const address of addresses) {
-      // Not the bare address: an NS record may wrongly name one.
-      const host = `cached ${address}`;
-      addToSet(this.hosts, zone, [host]);
-      this.addAddress(host, address);
-    }
+    for (const address of addresses)
+      addToSet(this.cachedAddresses, zone, address);
   }
 
   addAddress(host: string, address: string): void {
-    addToSet(this.addresses, toCanonicalDnsName(host), [address]);
+    addToSet(this.addresses, toCanonicalDnsName(host), address);
   }
 
   addRefusal(domain: string, recordType: RecordType, address: string): void {
@@ -99,22 +93,30 @@ export class DelegationLog {
 
     // Deeper zones of the name count too: a referral may list several zones,
     // and a walk whose cached servers failed may not be referred to them again.
-    const hosts = [...this.hosts]
-      .filter(
-        ([zone]) => isInBailiwick(name, zone) && isInBailiwick(zone, lastZone),
-      )
-      .flatMap(([, zoneHosts]) => [...zoneHosts]);
-
-    return hosts.every((host) => {
-      const addresses = this.addresses.get(host);
-
-      return (
-        addresses !== undefined &&
-        (this.resolvedLookups.has(host) || !this.startedLookups.has(host)) &&
-        [...addresses].every((address) =>
-          this.refusals.has(REFUSAL_KEY(domain, recordType, address)),
+    const collect = (sets: Map<string, Set<string>>) =>
+      [...sets]
+        .filter(
+          ([zone]) =>
+            isInBailiwick(name, zone) && isInBailiwick(zone, lastZone),
         )
-      );
-    });
+        .flatMap(([, values]) => [...values]);
+
+    const hosts = collect(this.hosts);
+
+    const addresses = [
+      ...collect(this.cachedAddresses),
+      ...hosts.flatMap((host) => [...(this.addresses.get(host) ?? [])]),
+    ];
+
+    return (
+      hosts.every(
+        (host) =>
+          this.addresses.has(host) &&
+          (this.resolvedLookups.has(host) || !this.startedLookups.has(host)),
+      ) &&
+      addresses.every((address) =>
+        this.refusals.has(REFUSAL_KEY(domain, recordType, address)),
+      )
+    );
   }
 }

@@ -204,6 +204,13 @@ const rejectsEdns = (packet: Packet): boolean => {
     : packet.rcode === 'FORMERR' || packet.rcode === 'NOTIMP';
 };
 
+// An OPT record's upper bits make it another code (RFC 6891 §6.1.3).
+const isRefusal = (packet: Packet): boolean =>
+  packet.rcode === 'REFUSED' &&
+  !packet.additionals?.some(
+    (record) => record.type === 'OPT' && record.extendedRcode > 0,
+  );
+
 // A records page renders once every walk ends: one walk reaching the 15s
 // function limit would discard every resolved type. Leaves room for the page's
 // other lookups; DNSSEC chain walks get it too, inside the DNSSEC page's 12s
@@ -852,7 +859,7 @@ export class AuthoritativeResolver extends DnsResolver {
       if (verdict.kind === 'rcode-error') {
         failedNameservers.push(`${candidate}: DNS ${verdict.rcode}${retried}`);
 
-        if (verdict.rcode === 'REFUSED')
+        if (isRefusal(result.packet))
           walk.delegations.addRefusal(domain, asked, candidate);
 
         if (verdict.rcode === 'REFUSED' || verdict.rcode === 'NOTIMP') {
@@ -1141,8 +1148,8 @@ export class AuthoritativeResolver extends DnsResolver {
           isPublicIp(redirect.data),
       );
 
-      // Logged even if rejected below: it may be the only one to list some
-      // nameserver of a deeper zone.
+      // A referral rejected below is logged too: it may be the only one to list
+      // some nameserver of a deeper zone.
       walk.delegations.addNameservers(nsRedirects);
       for (const glue of aRedirects)
         walk.delegations.addAddress(glue.name, glue.data);
