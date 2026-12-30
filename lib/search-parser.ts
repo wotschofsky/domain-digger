@@ -56,7 +56,7 @@ export const parseSearchInput = (input: string): SearchResult => {
   const normalizedDomain = normalizeDomain(trimmedInput);
 
   // URL hosts wrap IPv6 addresses in brackets.
-  const hostIp = normalizedDomain.replace(/^\[(.*:.*)\]$/, '$1');
+  const hostIp = normalizedDomain.replace(/^\[([^:]*:.*)\]$/, '$1');
 
   if (isIP(hostIp)) {
     return {
