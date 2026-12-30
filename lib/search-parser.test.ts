@@ -204,6 +204,7 @@ describe('parseSearchInput', () => {
       'example.com:443',
       'example.com:443/',
       'example.com:443/path?query=1',
+      'example.com:65535',
       'user@example.com:443',
     ])('reads the domain out of %s', (input) => {
       expect(parseSearchInput(input)).toEqual({
@@ -313,6 +314,23 @@ describe('parseSearchInput', () => {
         type: 'invalid',
       });
     });
+
+    it.each([
+      'http://example.com:65536',
+      'example.com:65536',
+      'user@example.com:65536',
+      '8.8.8.8:65536',
+      '[2001:4860:4860::8888]:65536',
+    ])('rejects the out-of-range port in %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({ type: 'invalid' });
+    });
+
+    it.each(['[8.8.8.8]', '[8.8.8.8]:443', 'http://[8.8.8.8]/'])(
+      'rejects the bracketed IPv4 address in %s',
+      (input) => {
+        expect(parseSearchInput(input)).toEqual({ type: 'invalid' });
+      },
+    );
 
     it('rejects an empty label or an underscore inside a label', () => {
       expect(parseSearchInput('example..com')).toEqual({

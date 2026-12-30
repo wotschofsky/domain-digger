@@ -9,7 +9,10 @@ export const normalizeDomain = (input: string): string => {
   const trimmedInput = input
     .trim()
     .toLowerCase()
-    .replace(/^([^:/?#]+|\[[^\]]+\])(?::\d+)?(?:[/?#].*)?$/, '$1');
+    .replace(
+      /^([^:/?#]+|\[[^\]]+\])(?::(\d+))?(?:[/?#].*)?$/,
+      (match, host, port = '0') => (Number(port) <= 65535 ? host : match),
+    );
 
   let tDomain;
 
@@ -53,7 +56,7 @@ export const parseSearchInput = (input: string): SearchResult => {
   const normalizedDomain = normalizeDomain(trimmedInput);
 
   // URL hosts wrap IPv6 addresses in brackets.
-  const hostIp = normalizedDomain.replace(/^\[(.*)\]$/, '$1');
+  const hostIp = normalizedDomain.replace(/^\[(.*:.*)\]$/, '$1');
 
   if (isIP(hostIp)) {
     return {
