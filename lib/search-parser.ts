@@ -1,16 +1,17 @@
 import { toASCII } from 'punycode';
+import isEmail from 'validator/lib/isEmail';
 import isIP from 'validator/lib/isIP';
 
 import { isValidDomain } from './utils';
 
 export const normalizeDomain = (input: string): string => {
   // Without a scheme, example.com:443 parses as a URL with the scheme
-  // "example.com:", so drop the port and path first.
+  // "example.com:", so drop the user info, port and path first.
   const trimmedInput = input
     .trim()
     .toLowerCase()
     .replace(
-      /^([^:/?#]+|\[[^\]]+\])(?::(\d+))?(?:[/?#].*)?$/,
+      /^(?:[^/?#]*@)?([^:/?#@]+|\[[^\]@]+\])(?::(\d+))?(?:[/?#].*)?$/,
       (match, host, port = '0') => (Number(port) <= 65535 ? host : match),
     );
 
@@ -44,12 +45,14 @@ export const parseSearchInput = (input: string): SearchResult => {
     } as const;
   }
 
-  // Whole input only: the shared IP regexes find IPs inside text, such as a
-  // URL's query.
-  if (isIP(trimmedInput)) {
+  // Whole input only, apart from user info: the shared IP regexes find IPs
+  // inside text, such as a URL's query.
+  const bareIp = trimmedInput.replace(/^[^/?#]*@/, '');
+
+  if (isIP(bareIp)) {
     return {
       type: 'ip',
-      value: trimmedInput,
+      value: bareIp,
     } as const;
   }
 
@@ -72,16 +75,10 @@ export const parseSearchInput = (input: string): SearchResult => {
     } as const;
   }
 
-  if (trimmedInput.includes('@')) {
-    const result = parseSearchInput(trimmedInput.split('@').pop()!);
-
-    if (result.type === 'empty') {
-      return {
-        type: 'invalid',
-      } as const;
-    }
-
-    return result;
+  // The local part of an email address can contain a slash, which reads as a
+  // path above.
+  if (isEmail(trimmedInput)) {
+    return parseSearchInput(trimmedInput.split('@').pop()!);
   }
 
   return {
