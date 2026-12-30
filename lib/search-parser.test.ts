@@ -102,6 +102,39 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it.each([
+      'http://185.159.33.154/',
+      'http://185.159.33.154:443/',
+      '185.159.33.154/',
+      '185.159.33.154:443',
+      '185.159.33.154:443/',
+      '185.159.33.154:443/path?query=1',
+    ])('reads the IPv4 host out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'ip',
+        value: '185.159.33.154',
+      });
+    });
+
+    it.each([
+      'https://[2001:4860:4860::8888]/',
+      'https://[2001:4860:4860::8888]:8443/',
+      '[2001:4860:4860::8888]',
+      '[2001:4860:4860::8888]:8443',
+      '[2001:4860:4860::8888]:8443/',
+    ])('reads the IPv6 host out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'ip',
+        value: '2001:4860:4860::8888',
+      });
+    });
+
+    it('rejects an out-of-range IPv4 host with a port', () => {
+      expect(parseSearchInput('256.256.256.256:443')).toEqual({
+        type: 'invalid',
+      });
+    });
+
     it('trims whitespace around an IP', () => {
       expect(parseSearchInput('  8.8.8.8  ')).toEqual({
         type: 'ip',
@@ -164,12 +197,30 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it.each([
+      'http://example.com/',
+      'http://example.com:443/',
+      'example.com/',
+      'example.com:443',
+      'example.com:443/',
+      'example.com:443/path?query=1',
+      'user@example.com:443',
+    ])('reads the domain out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
+    });
+
     it('looks up the host of a URL whose path or query contains an IP', () => {
       expect(
         parseSearchInput('https://www.example.com/?y=ipr:192.0.2.1:1793711503'),
       ).toEqual({ type: 'domain', value: 'www.example.com' });
 
-      expect(parseSearchInput('example.com/8.8.8.8').type).not.toBe('ip');
+      expect(parseSearchInput('example.com/8.8.8.8')).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
     });
 
     it('keeps a wildcard prefix', () => {
