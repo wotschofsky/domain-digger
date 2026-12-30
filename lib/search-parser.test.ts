@@ -197,12 +197,30 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it.each([
+      'http://example.com/',
+      'http://example.com:443/',
+      'example.com/',
+      'example.com:443',
+      'example.com:443/',
+      'example.com:443/path?query=1',
+      'user@example.com:443',
+    ])('reads the domain out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
+    });
+
     it('looks up the host of a URL whose path or query contains an IP', () => {
       expect(
         parseSearchInput('https://www.example.com/?y=ipr:192.0.2.1:1793711503'),
       ).toEqual({ type: 'domain', value: 'www.example.com' });
 
-      expect(parseSearchInput('example.com/8.8.8.8').type).not.toBe('ip');
+      expect(parseSearchInput('example.com/8.8.8.8')).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
     });
 
     it('keeps a wildcard prefix', () => {
