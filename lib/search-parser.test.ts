@@ -102,6 +102,39 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it.each([
+      'http://185.159.33.154/',
+      'http://185.159.33.154:443/',
+      '185.159.33.154/',
+      '185.159.33.154:443',
+      '185.159.33.154:443/',
+      '185.159.33.154:443/path?query=1',
+    ])('reads the IPv4 host out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'ip',
+        value: '185.159.33.154',
+      });
+    });
+
+    it.each([
+      'https://[2001:4860:4860::8888]/',
+      'https://[2001:4860:4860::8888]:8443/',
+      '[2001:4860:4860::8888]',
+      '[2001:4860:4860::8888]:8443',
+      '[2001:4860:4860::8888]:8443/',
+    ])('reads the IPv6 host out of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'ip',
+        value: '2001:4860:4860::8888',
+      });
+    });
+
+    it('rejects an out-of-range IPv4 host with a port', () => {
+      expect(parseSearchInput('256.256.256.256:443')).toEqual({
+        type: 'invalid',
+      });
+    });
+
     it('trims whitespace around an IP', () => {
       expect(parseSearchInput('  8.8.8.8  ')).toEqual({
         type: 'ip',

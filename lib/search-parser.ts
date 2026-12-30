@@ -45,6 +45,20 @@ export const parseSearchInput = (input: string): SearchResult => {
 
   const normalizedDomain = normalizeDomain(trimmedInput);
 
+  // Bare hosts such as 8.8.8.8:443/ don't parse as URLs, so the port and path
+  // are still there. IPv6 hosts are wrapped in brackets.
+  const hostMatch = normalizedDomain.match(
+    /^(?:\[(.+)\]|([\d.]+))(?::\d+)?(?:[/?#].*)?$/,
+  );
+  const hostIp = hostMatch?.[1] ?? hostMatch?.[2];
+
+  if (hostIp && isIP(hostIp)) {
+    return {
+      type: 'ip',
+      value: hostIp,
+    } as const;
+  }
+
   if (isValidDomain(normalizedDomain)) {
     return {
       type: 'domain',
