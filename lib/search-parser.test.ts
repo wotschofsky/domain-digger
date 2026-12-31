@@ -135,6 +135,17 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it.each([
+      'user@2001:4860:4860::8888',
+      'user@[2001:4860:4860::8888]:443',
+      'http://user:password@[2001:4860:4860::8888]:443/',
+    ])('ignores the user info in %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'ip',
+        value: '2001:4860:4860::8888',
+      });
+    });
+
     it('trims whitespace around an IP', () => {
       expect(parseSearchInput('  8.8.8.8  ')).toEqual({
         type: 'ip',
@@ -204,6 +215,7 @@ describe('parseSearchInput', () => {
       'example.com:443',
       'example.com:443/',
       'example.com:443/path?query=1',
+      'example.com:65535',
       'user@example.com:443',
     ])('reads the domain out of %s', (input) => {
       expect(parseSearchInput(input)).toEqual({
@@ -221,6 +233,29 @@ describe('parseSearchInput', () => {
         type: 'domain',
         value: 'example.com',
       });
+    });
+
+    it.each([
+      'example.com/@other.org',
+      'example.com?email=user@other.org',
+      'user@example.com/@other.org',
+      'user@example.com:443/path?next=@other.org/',
+      'user:password@example.com:443/@other.org',
+      'mailto:user@example.com?cc=user@other.org',
+    ])('ignores the domain after the host in %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
+    });
+
+    it.each([
+      'example.com:65536/@other.org',
+      'http://example.com:65536/@other.org',
+      '[8.8.8.8]:443/@other.org/',
+      'http://localhost/@other.org',
+    ])('does not fall back to the domain in the path of %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({ type: 'invalid' });
     });
 
     it('keeps a wildcard prefix', () => {
@@ -273,6 +308,13 @@ describe('parseSearchInput', () => {
       });
     });
 
+    it('reads the domain of an email address with a slash', () => {
+      expect(parseSearchInput('first/last@example.com')).toEqual({
+        type: 'domain',
+        value: 'example.com',
+      });
+    });
+
     it('reads an email without a domain as invalid and a bare @domain as the domain', () => {
       expect(parseSearchInput('user@')).toEqual({
         type: 'invalid',
@@ -313,6 +355,23 @@ describe('parseSearchInput', () => {
         type: 'invalid',
       });
     });
+
+    it.each([
+      'http://example.com:65536',
+      'example.com:65536',
+      'user@example.com:65536',
+      '8.8.8.8:65536',
+      '[2001:4860:4860::8888]:65536',
+    ])('rejects the out-of-range port in %s', (input) => {
+      expect(parseSearchInput(input)).toEqual({ type: 'invalid' });
+    });
+
+    it.each(['[8.8.8.8]', '[8.8.8.8]:443', 'http://[8.8.8.8]/'])(
+      'rejects the bracketed IPv4 address in %s',
+      (input) => {
+        expect(parseSearchInput(input)).toEqual({ type: 'invalid' });
+      },
+    );
 
     it('rejects an empty label or an underscore inside a label', () => {
       expect(parseSearchInput('example..com')).toEqual({
